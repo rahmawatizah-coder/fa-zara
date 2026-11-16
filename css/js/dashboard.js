@@ -590,7 +590,7 @@
       return `<div class="chart"><h4>Per ${esc(lab(k))} <span class="hint">· ${arr.length} item</span></h4><div class="bars-scroll dscroll">${arr.map(([x, v], i) =>
         `<div class="bar-row"><div class="lab" title="${esc(x)}">${esc(x)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%;background:${COLORS[i % COLORS.length]}"></div></div><div class="num">${v}</div></div>`).join('')}</div></div>`;
     }).join('');
-    const cols = [{ k: 'date', l: 'Date', t: 'date' }, { k: 'model', l: 'Model' }, { k: 'family', l: 'Family' }, { k: 'subfamily', l: 'Sub Family' },{ k: 'pn', l: 'P/N' }, { k: 'shift', l: 'Shift' }, { k: 'desc', l: 'Problem Description' }, { k: 'area', l: 'Area' }, { k: 'posisi', l: 'Position' }, { k: 'qty', l: 'Qty', t: 'num' }]
+    const cols = [{ k: 'date', l: 'Date', t: 'date' }, { k: 'model', l: 'Model' }, { k: 'family', l: 'Family' }, { k: 'subfamily', l: 'Sub Family' },{ k: 'pn', l: 'P/N' }, { k: 'serial', l: 'No. Serial' }, { k: 'shift', l: 'Shift' }, { k: 'desc', l: 'Problem Description' }, { k: 'area', l: 'Area' }, { k: 'posisi', l: 'Position' }, { k: 'qty', l: 'Qty', t: 'num' }]
       .filter(c => mine.some(r => r[c.k] !== undefined && r[c.k] !== ''));
     const ov = document.createElement('div');
     ov.className = 'cd-overlay';

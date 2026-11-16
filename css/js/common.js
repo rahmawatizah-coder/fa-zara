@@ -656,3 +656,29 @@ function initMenu() {
       <div class="acts">${canInput ? `<button class="btn accent" data-href="${pageInput(m)}">Data Input</button>` : ''}<button class="btn" data-href="${pageDash(m)}">Dashboard</button></div></div>`).join('')}</div></div>`;
   bindCommon();
 }
+
+/* ---------- Sorotan baris/kolom yang diklik di tabel ----------
+   Klik sel di tabel mana pun -> baris + kolomnya disorot dan TETAP disorot walau kursor berpindah.
+   Kembali normal hanya saat klik area lain (di luar isi tabel). Klik sel lain memindahkan sorotan. */
+(function enableRowPick() {
+  if (window.__rowPick) return;
+  window.__rowPick = true;
+  const st = document.createElement('style');
+  st.textContent = `
+    table tbody tr{cursor:pointer}
+    table td.col-pick,table th.col-pick{background:#FFF4E0 !important}
+    table tbody tr.row-pick>td{background:#FFE3B8 !important}
+    table tbody tr.row-pick>td:first-child{box-shadow:inset 4px 0 0 var(--accent)}
+    table tbody td.cell-pick{background:#FFC46B !important;font-weight:700;outline:2px solid var(--accent);outline-offset:-2px}`;
+  (document.head || document.documentElement).appendChild(st);
+  const clear = () => document.querySelectorAll('.row-pick,.col-pick,.cell-pick').forEach(e => e.classList.remove('row-pick', 'col-pick', 'cell-pick'));
+  document.addEventListener('click', e => {
+    const td = e.target && e.target.closest ? e.target.closest('tbody td') : null;
+    if (!td || td.classList.contains('empty')) { clear(); return; }
+    const tr = td.parentElement, table = td.closest('table'), idx = td.cellIndex;
+    clear();
+    tr.classList.add('row-pick');
+    td.classList.add('cell-pick');
+    table.querySelectorAll('tr').forEach(r => { const c = r.cells[idx]; if (c) c.classList.add('col-pick'); });
+  });
+})();
