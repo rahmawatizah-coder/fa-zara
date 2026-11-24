@@ -135,6 +135,38 @@ async function nextNo(mod) {
   return cfg.prefix + String(max + 1).padStart(3, '0');
 }
 
+/* ---------- REWORK FTQ (tabel ftq_rework, lihat supabase/15-ftq-rework.sql) ---------- */
+async function loadRework() {
+  if (!dbReady()) return { rows: [], error: null };
+  const out = [], size = 1000;
+  for (let from = 0; ; from += size) {
+    const { data, error } = await sb.from('ftq_rework').select('*')
+      .order('date', { ascending: true }).order('id', { ascending: true }).range(from, from + size - 1);
+    if (error) { console.warn('ftq_rework:', error.message); return { rows: [], error }; }
+    out.push(...data);
+    if (data.length < size) break;
+  }
+  return { rows: out, error: null };
+}
+async function addRework(rec) {
+  if (!dbReady()) return { message: 'Supabase belum siap' };
+  const { error } = await sb.from('ftq_rework').insert(rec);
+  return error || null;
+}
+async function deleteRework(id) {
+  if (!dbReady()) return { message: 'Supabase belum siap' };
+  const { data, error } = await sb.from('ftq_rework').delete().eq('id', id).select('id');
+  if (error) return error;
+  return (data && data.length) ? null : { message: 'Tidak ada baris yang terhapus (hanya Engineering yang boleh menghapus).' };
+}
+// Pasang total rework ke tiap baris FTQ: _rwq = total qty rework, _rwn = jumlah catatan rework
+function attachRework(rows, rw) {
+  const m = new Map();
+  rw.forEach(x => { const a = m.get(String(x.ftq_id)) || { q: 0, n: 0 }; a.q += Number(x.qty) || 0; a.n++; m.set(String(x.ftq_id), a); });
+  rows.forEach(r => { const a = m.get(String(r._id)); r._rwq = a ? a.q : 0; r._rwn = a ? a.n : 0; });
+  return rows;
+}
+
 /* ---------- KOMPONEN UI ---------- */
 /* Logo: file di folder utama (LOGO_FILE di config.js). Bila file tidak ada, dipakai gambar bawaan di bawah. */
 const LOGO_LIST = [...new Set([(typeof LOGO_FILE !== 'undefined' && LOGO_FILE) || '', 'assets/logo.png', 'assets/Logo.png', 'assets/logo.PNG', 'assets/logo.jpg', 'assets/logo.svg', 'logo.png', 'logo.svg'].filter(Boolean))];
@@ -198,15 +230,20 @@ function renderTable(cfg, rows, opts) {
   const sel = opts.select && rows.some(r => r._id != null);
   const del = opts.del && rows.some(r => r._id != null);
   const edt = opts.edit && rows.some(r => r._id != null);
+  const cols = cfg.cols.filter(c => c.t !== 'rw' || rows.some(r => r._rwq !== undefined));   // kolom Rework hanya bila datanya dimuat
   const th = (sel ? '<th style="width:36px"><input type="checkbox" data-sel-all title="Pilih semua baris yang tampil"></th>' : '') +
-    cfg.cols.map(c => `<th>${c.l}</th>`).join('') + (del || edt ? '<th>Aksi</th>' : '');
-  const body = rows.map(r => '<tr>' + (sel ? `<td><input type="checkbox" data-sel="${esc(r._id)}"></td>` : '') + cfg.cols.map(c => {
+    cols.map(c => `<th>${c.l}</th>`).join('') + (del || edt ? '<th>Aksi</th>' : '');
+  const body = rows.map(r => '<tr>' + (sel ? `<td><input type="checkbox" data-sel="${esc(r._id)}"></td>` : '') + cols.map(c => {
     const v = r[c.k];
+    if (c.t === 'rw') {
+      const q = Number(r.qty) || 0, d = r._rwq || 0, cls = d >= q ? 'rw-done' : d > 0 ? 'rw-part' : 'rw-none';
+      return `<td><button type="button" class="rw-btn ${cls}" data-rw="${esc(r._id)}" title="Klik untuk melihat detail rework">${d}/${q} · ${d >= q ? 'Selesai' : d > 0 ? 'Sebagian' : 'Belum'} ›</button></td>`;
+    }
     if (c.t === 'badge') return `<td>${badge(v)}</td>`;
     if (c.t === 'date' || c.t === 'num') return `<td class="mono">${esc(v)}</td>`;
     return `<td>${esc(v)}</td>`;
   }).join('') + (del || edt ? `<td style="white-space:nowrap">${edt ? `<button type="button" class="btn" style="padding:4px 10px;margin-right:6px" data-edit="${esc(r._id)}">Edit</button>` : ''}${del ? `<button type="button" class="btn danger" style="padding:4px 10px" data-del="${esc(r._id)}">Hapus</button>` : ''}</td>` : '') + '</tr>').join('');
-  const ncol = cfg.cols.length + (sel ? 1 : 0) + (del || edt ? 1 : 0);
+  const ncol = cols.length + (sel ? 1 : 0) + (del || edt ? 1 : 0);
   const empty = `<tr><td colspan="${ncol}" class="empty" style="text-align:center;padding:24px">Tidak ada data</td></tr>`;
   return `<div class="tbl-scroll"><table><thead><tr>${th}</tr></thead><tbody>${body || empty}</tbody></table></div>`;
 }
@@ -497,6 +534,10 @@ function decorate(rows) {
     const d = String(r.date || '');
     r._month = /^\d{4}-\d{2}/.test(d) ? MONTHS[+d.slice(5, 7) - 1] : '';
     r._year = /^\d{4}/.test(d) ? Number(d.slice(0, 4)) : '';
+    if ('content' in r) {          // modul Rework: pecah project & jenis masalah
+      r._projects = String(r.project || '').split(/[,;/&]+|\s+dan\s+/i).map(x => x.trim().toUpperCase()).filter(Boolean);
+      r._jenis = String(r.content || '').replace(/\S*\d\S*/g, '').replace(/\s+/g, ' ').trim().toUpperCase();
+    }
   });
   return rows;
 }
@@ -652,8 +693,10 @@ function initMenu() {
   $('#app').innerHTML = topbar('', null) + `<div class="page">
     <h2 class="welcome">Welcome, ${esc(u.name)}</h2>
     <p class="sub">Pilih modul. Setiap modul punya form Data Input dan Dashboard sendiri.</p>
-    <div class="cards">${Object.keys(MODULES).map(m => `<div class="mod"><h3>${MODULES[m].name}</h3><p>${MODULES[m].desc}</p>
-      <div class="acts">${canInput ? `<button class="btn accent" data-href="${pageInput(m)}">Data Input</button>` : ''}<button class="btn" data-href="${pageDash(m)}">Dashboard</button></div></div>`).join('')}</div></div>`;
+    <style>.cards.menu2{grid-template-columns:repeat(2,1fr)} .cards.menu2 .mod.wide{grid-column:1/-1} @media(max-width:700px){.cards.menu2{grid-template-columns:1fr}}</style>
+    <div class="cards menu2">${['ftq', 'scar', 'rt', 'rw'].filter(m => MODULES[m]).map(m => `<div class="mod"><h3>${MODULES[m].name}</h3><p>${MODULES[m].desc}</p>
+      <div class="acts">${canInput ? `<button class="btn accent" data-href="${pageInput(m)}">Data Input</button>` : ''}<button class="btn" data-href="${pageDash(m)}">Dashboard</button></div></div>`).join('')}
+</div>`;
   bindCommon();
 }
 

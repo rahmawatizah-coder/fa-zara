@@ -251,6 +251,16 @@
   // Pintu masuk umum: mod = 'ftq' | 'scar' | 'rt'
   function parseModule(mod, fields, sheetsRows, xl) {
         const p = mod === 'ftq' ? parseFtqSheets(sheetsRows) : mod === 'rt' ? parseRedTagSheets(sheetsRows) : parseGenericSheets(fields, sheetsRows, xl);
+    if (mod === 'rw') {              // Family "ENGINE" -> "Engine" (samakan dengan pilihan di form); nomor dokumen ganda di file dilewati
+      const FAM = ['Engine', 'Body', 'Small', 'IP', 'HV', 'Baterai PDU'];
+      const seenDoc = new Set(), keepRw = [];
+      p.rows.forEach(r => {
+        r.family = FAM.find(f => f.toLowerCase() === String(r.family || '').trim().toLowerCase()) || String(r.family || '').trim();
+        if (r.no && seenDoc.has(r.no)) p.invalid.push({ sheet: '-', row: 0, reason: 'No. Doc ' + r.no + ' ganda di file' });
+        else { if (r.no) seenDoc.add(r.no); keepRw.push(r); }
+      });
+      p.rows = keepRw;
+    }
     if (mod === 'scar') {            // nomor ganda di dalam file: baris berikutnya dilewati
       const seen = new Set(), keep = [];
       p.rows.forEach(r => {
@@ -289,17 +299,44 @@
     return { fresh, already };
   }
   const rtKey = r => [norm(r.date).slice(0, 10), norm(r.pn), norm(r.reason), Number(r.qty) || 0].join('\u0001');
+  const rtId = r => [norm(r.date).slice(0, 10), norm(r.pn), norm(r.reason)].join('\u0001');
+  // Kolom yang dipantau perubahannya pada data lama (label dipakai di keterangan "Perubahan")
+  const RT_WATCH = [['qty', 'Qty', 1], ['qtyrework', 'Qty Rework', 1], ['remarks', 'Remarks'], ['reworkplan', 'Rework Plan'], ['harness', 'Harness Name'], ['project', 'Project'], ['family', 'Family'], ['aptivpn', 'Versigent PN']];
+  // Bandingkan baris Excel dengan baris lama. Sel Excel yang kosong TIDAK menghapus isi lama.
+  function rtDiff(r, e) {
+    const diffs = [], patch = {};
+    RT_WATCH.forEach(([k, label, isNum]) => {
+      const nv = r[k];
+      if (isNum) { const n = Number(nv) || 0, o = Number(e[k]) || 0; if (k === 'qty' ? (n > 0 && n !== o) : (n > 0 && n !== o)) { diffs.push({ k, label, from: o, to: n }); patch[k] = n; } }
+      else if (clean(nv) !== '' && norm(nv) !== norm(e[k])) { diffs.push({ k, label, from: clean(e[k]), to: clean(nv) }); patch[k] = clean(nv); }
+    });
+    return { diffs, patch };
+  }
+  const rtDiffText = diffs => 'Impor Excel: ' + diffs.map(d => d.label + ' ' + (d.from === '' ? '(kosong)' : d.from) + ' → ' + d.to).join('; ');
+  // Hasil: fresh (baru), already (sama persis), changed (data lama yang isinya berubah: {row, id, no, diffs, patch})
   function splitRedTag(rows, existingRows, existingNos, prefix) {
-    const cnt = new Map();
-    existingRows.forEach(e => { const k = rtKey(e); cnt.set(k, (cnt.get(k) || 0) + 1); });
+    const pool = existingRows.map(e => ({ e, used: false }));
+    const byFull = new Map(), byId = new Map();
+    pool.forEach(x => {
+      const kf = rtKey(x.e), ki = rtId(x.e);
+      (byFull.get(kf) || byFull.set(kf, []).get(kf)).push(x);
+      (byId.get(ki) || byId.set(ki, []).get(ki)).push(x);
+    });
     let max = 0;
     existingNos.forEach(n => { max = Math.max(max, parseInt(String(n || '').replace(/\D/g, ''), 10) || 0); });
-    const fresh = [], already = [];
-    rows.forEach(r => {
-      const k = rtKey(r), c = cnt.get(k) || 0;
-      if (c > 0) { cnt.set(k, c - 1); already.push(r); } else fresh.push(Object.assign({}, r, { no: prefix + String(++max).padStart(3, '0') }));
+    const fresh = [], already = [], changed = [], left = [];
+    const take = (map, k) => { const l = map.get(k); return l && l.find(x => !x.used); };
+    const note = (r, x) => {
+      x.used = true;
+      const d = rtDiff(r, x.e);
+      if (d.diffs.length) changed.push({ row: r, id: x.e._id != null ? x.e._id : x.e.id, no: x.e.no, diffs: d.diffs, patch: d.patch }); else already.push(r);
+    };
+    rows.forEach(r => { const x = take(byFull, rtKey(r)); if (x) note(r, x); else left.push(r); });          // tanggal+PN+reason+qty sama
+    left.forEach(r => {                                                                                    // tanggal+PN+reason sama, qty beda -> data lama berubah
+      const x = take(byId, rtId(r));
+      if (x) note(r, x); else fresh.push(Object.assign({}, r, { no: prefix + String(++max).padStart(3, '0') }));
     });
-    return { fresh, already };
+    return { fresh, already, changed };
   }
   // SCAR / Red Tag: dicocokkan lewat nomor. Baris tanpa nomor diberi nomor berikutnya.
   function splitByNo(rows, existingNos, prefix, existingRows, keys) {
@@ -319,7 +356,7 @@
     return { fresh, already };
   }
 
-  const API = { parseSheets: parseFtqSheets, parseModule, parseGenericSheets, toISODate, toQty, toShift, titleCase, monthsOf, monthLabel, keyOf, splitNewExisting, splitByNo, findHeader, SKIP_SHEET };
+  const API = { parseSheets: parseFtqSheets, parseModule, parseGenericSheets, toISODate, toQty, toShift, titleCase, monthsOf, monthLabel, keyOf, splitNewExisting, splitByNo, splitRedTag, rtDiffText, findHeader, SKIP_SHEET };
   if (typeof module !== 'undefined' && module.exports) module.exports = API;
 
   /* =====================================================================
@@ -406,11 +443,11 @@
     async function fetchRtExisting(min, max) {
     const out = [], size = 1000;
     for (let from = 0; ; from += size) {
-      const { data, error } = await sb.from('redtag').select('date,pn,reason,qty')
+      const { data, error } = await sb.from('redtag').select('id,no,date,pn,reason,qty,qtyrework,remarks,reworkplan,harness,project,family,aptivpn')
         .gte('date', min).lte('date', max)
         .order('id', { ascending: true }).range(from, from + size - 1);
       if (error) throw error;
-      out.push(...data);
+      out.push(...data.map(r => Object.assign({}, r, { _id: r.id })));
       if (data.length < size) break;
     }
     return out;
@@ -443,7 +480,7 @@
     const g = k => root.querySelector(`[data-r="${k}"]`);
     const fileEl = g('file'), statusEl = g('status'), resultEl = g('result'), monthEl = g('month');
     const statsEl = g('stats'), invalidEl = g('invalid'), previewEl = g('preview'), goBtn = g('go'), dashBtn = g('dash');
-    let parsed = null, fresh = [], token = 0;
+    let parsed = null, fresh = [], changed = [], token = 0;
 
     const setStatus = (msg, kind) => { statusEl.textContent = msg; statusEl.className = 'imp-status' + (kind ? ' ' + kind : ''); };
 
@@ -473,22 +510,28 @@
         return;
       }
       if (my !== token) return;
-      fresh = split.fresh;
+      fresh = split.fresh; changed = split.changed || [];
       const qty = a => a.reduce((s, r) => s + (Number(r.qty) || 0), 0);
       const stat = (v, l) => `<div class="imp-stat"><b>${v}</b><span>${l}</span></div>`;
-      statsEl.innerHTML = stat(fmtN(rows.length), 'Baris di Excel') + stat(fmtN(split.already.length), 'Sudah ada di database') +
-        stat(fmtN(fresh.length), 'Siap diimpor') + stat(fmtN(qty(fresh)), 'Total qty diimpor');
-      previewEl.innerHTML = renderTable(cfg, fresh.slice(0, 8));
-      goBtn.textContent = fresh.length ? 'Impor ' + fmtN(fresh.length) + ' baris' : 'Tidak ada data baru';
-      goBtn.disabled = !fresh.length;
-      setStatus(fresh.length ? 'Siap. Periksa pratinjau lalu klik tombol Impor.' : 'Semua baris pada pilihan ini sudah ada di database.', fresh.length ? '' : 'ok');
+      statsEl.style.gridTemplateColumns = mod === 'rt' ? 'repeat(5,1fr)' : '';
+      statsEl.innerHTML = stat(fmtN(rows.length), 'Baris di Excel') + stat(fmtN(split.already.length), 'Sudah ada, tidak berubah') +
+        (mod === 'rt' ? stat(fmtN(changed.length), 'Data lama berubah') : '') +
+        stat(fmtN(fresh.length), 'Baris baru') + stat(fmtN(qty(fresh)), 'Total qty baru');
+      previewEl.innerHTML = (fresh.length ? renderTable(cfg, fresh.slice(0, 8)) : '') + (changed.length
+        ? '<div class="imp-sub" style="margin:12px 14px 4px"><b>Data lama yang berubah</b> (akan diperbarui &amp; tampil di Red Tag Terbaru):</div>' +
+          renderTable({ cols: [{ k: 'no', l: 'Red Tag No.' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'pn', l: 'Part Number' }, { k: 'reason', l: 'Reason' }, { k: 'chg', l: 'Perubahan' }] },
+            changed.slice(0, 8).map(c => Object.assign({}, c.row, { no: c.no, chg: rtDiffText(c.diffs).replace('Impor Excel: ', '') }))) : '');
+      const todo = fresh.length + changed.length;
+      goBtn.textContent = todo ? 'Impor ' + fmtN(fresh.length) + ' baru' + (changed.length ? ' + perbarui ' + fmtN(changed.length) : '') : 'Tidak ada data baru';
+      goBtn.disabled = !todo;
+      setStatus(todo ? 'Siap. Periksa pratinjau lalu klik tombol Impor.' : 'Semua baris pada pilihan ini sudah ada di database.', todo ? '' : 'ok');
     }
 
     async function doImport() {
-      const rows = fresh.slice();
-      if (!rows.length) return;
+      const rows = fresh.slice(), upd = changed.slice();
+      if (!rows.length && !upd.length) return;
       goBtn.disabled = true; monthEl.disabled = true; fileEl.disabled = true;
-      let done = 0, failed = false;
+      let done = 0, doneUpd = 0, failed = false;
       try {
         for (let i = 0; i < rows.length; i += 200) {
           const chunk = rows.slice(i, i + 200).map(toDb);
@@ -498,7 +541,20 @@
           setStatus('Mengimpor… ' + fmtN(done) + ' / ' + fmtN(rows.length));
           await tick();
         }
-        toast(fmtN(done) + ' baris ' + cfg.name + ' berhasil diimpor ✔');
+        let updDone = 0;
+        if (upd.length) {
+          let withNote = true;
+          for (let i = 0; i < upd.length; i++) {
+            const c = upd[i];
+            let { error } = await sb.from(cfg.slug).update(withNote ? Object.assign({}, c.patch, { perubahan: rtDiffText(c.diffs) }) : c.patch).eq('id', c.id);
+            if (error && withNote && /perubahan/i.test(error.message || '')) { withNote = false; ({ error } = await sb.from(cfg.slug).update(c.patch).eq('id', c.id)); }   // SQL 17 belum dijalankan
+            if (error) throw error;
+            updDone++;
+            if (i % 10 === 0) { setStatus('Memperbarui data lama… ' + fmtN(updDone) + ' / ' + fmtN(upd.length)); await tick(); }
+          }
+        }
+        toast(fmtN(done) + ' baris ' + cfg.name + ' diimpor' + (updDone ? ', ' + fmtN(updDone) + ' data lama diperbarui' : '') + ' ✔');
+        doneUpd = updDone;
       } catch (e) {
         failed = true;
         const msg = (e && e.message) || String(e);
@@ -510,13 +566,14 @@
       } finally {
         monthEl.disabled = false; fileEl.disabled = false;
       }
+      if (done || doneUpd) { try { document.dispatchEvent(new CustomEvent('qc-data-changed')); window.dispatchEvent(new Event('qc-imported')); } catch (e) { /* abaikan */ } }
       if (done) { try { sessionStorage.setItem('qc_last_import_' + cfg.slug, JSON.stringify({ n: done, at: Date.now() })); } catch (e) { /* abaikan */ } }   // Recent Entries menampilkan seluruh baris hasil impor ini
       if (done) { try { window.dispatchEvent(new Event('qc-imported')); } catch (e) { /* abaikan */ } }
       if (done) { try { document.dispatchEvent(new CustomEvent('qc-data-changed')); } catch (e) { /* abaikan */ } }
       if (done && typeof onDone === 'function') { try { onDone(); } catch (e) { console.error(e); } }
       if (failed) { await refresh().catch(() => {}); return; }
       await refresh();
-      setStatus('Selesai: ' + fmtN(done) + ' baris berhasil diimpor ke database.', 'ok');
+      setStatus('Selesai: ' + fmtN(done) + ' baris baru diimpor' + (doneUpd ? ', ' + fmtN(doneUpd) + ' data lama diperbarui (tampil di Red Tag Terbaru)' : '') + '.', 'ok');
       dashBtn.hidden = !!document.body.dataset.dash;
     }
 

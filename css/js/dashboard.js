@@ -19,6 +19,7 @@
   let hiddenCount = 0;
   let sig = '';             // "sidik jari" data terakhir, supaya auto-refresh tidak menggambar ulang bila tidak ada perubahan
   let lastLoad = 0;
+  let rwAll = [], rwErr = null;   // catatan rework FTQ (tabel ftq_rework)
 
   // Gaya tambahan: tabel bisa digeser (atas-bawah & kiri-kanan) + dialog Clear Data
   const css = document.createElement('style');
@@ -64,6 +65,22 @@
     .t3-card .tr{height:7px;background:#eceff3;border-radius:4px;overflow:hidden;margin:12px 0 6px}.t3-card .tr div{height:100%;border-radius:4px}
     .t3-card .go{font-size:12px;color:var(--accent)}
     .dt-box{width:min(980px,100%);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px 28px}
+    .rw-btn{border:1px solid var(--line);border-radius:20px;padding:3px 11px;font-size:12px;font-weight:700;white-space:nowrap;background:#fff}
+    .rw-btn.rw-none{background:#FEE2E2;color:#991B1B;border-color:#FCA5A5}
+    .rw-btn.rw-part{background:#FEF3C7;color:#92400E;border-color:#FCD34D}
+    .rw-btn.rw-done{background:#DCFCE7;color:#166534;border-color:#86EFAC}
+    .rw-btn:hover{filter:brightness(.96);box-shadow:0 1px 4px rgba(0,0,0,.15)}
+    .rw-box{width:min(820px,100%);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px 28px}
+    .rw-info{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px 18px;margin:14px 0;font-size:13px}
+    .rw-info span{display:block;color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+    .rw-info b{font-size:14px}
+    .rw-prog{height:12px;background:#eceff3;border-radius:8px;overflow:hidden;margin:6px 0 4px}
+    .rw-prog>div{height:100%;background:#16A34A}
+    .rw-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:10px;align-items:end}
+    .rw-form label{font-size:12px;font-weight:600;color:var(--muted);display:flex;flex-direction:column;gap:5px}
+    .rw-form input{height:38px;border:1px solid var(--line);border-radius:8px;padding:0 10px;font-size:14px;width:100%}
+    .rw-sec{border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:14px}
+    .rw-sec h4{margin:0 0 8px;font-size:14px}
     .dt-stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0 18px}
     .dt-stats div{background:#FFFBF5;border:1px solid var(--line);border-radius:10px;padding:12px 14px}
     .dt-stats b{display:block;font-size:22px}.dt-stats span{font-size:11px;color:var(--muted);letter-spacing:.8px;text-transform:uppercase}
@@ -228,6 +245,7 @@
   const allCols = cfg.xl
     ? cfg.xl.map(([k, h]) => { const f = cfg.fields.find(x => x.k === k) || {}; return { k, l: h, t: f.type === 'date' ? 'date' : (f.type === 'number' || numKeys.has(k)) ? 'num' : undefined }; })
     : cfg.fields.map(f => ({ k: f.k, l: f.label, t: f.type === 'date' ? 'date' : f.type === 'number' ? 'num' : undefined }));
+  if (mod === 'ftq') { const qi = allCols.findIndex(c => c.k === 'qty'); allCols.splice(qi >= 0 ? qi + 1 : allCols.length, 0, { k: '_rw', l: 'Rework', t: 'rw' }); }
   const tblCfg = Object.assign({}, cfg, { cols: allCols });
 
   const nav = perm.input ? { label: 'Input Data', href: pageInput(mod) } : null;
@@ -290,12 +308,12 @@
     const latestRows = byRemarks.map(r => ({ ...r, _st: rtStatus(r), ru: fmtDT(r._ru) }));
     const dayCols = [
       { k: 'no', l: 'Red Tag No.' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'aptivpn', l: 'Versigent Part Number' }, { k: 'pn', l: 'Part Number' }, { k: 'harness', l: 'Harness Name' }, { k: 'project', l: 'Project' },
-      { k: 'family', l: 'Family' }, { k: 'qty', l: 'Qty (Pcs)', t: 'num' }, { k: 'reason', l: 'Reason' }, { k: 'remarks', l: 'Remarks' }, { k: 'ru', l: 'Remarks Diperbarui' },
+      { k: 'family', l: 'Family' }, { k: 'qty', l: 'Qty (Pcs)', t: 'num' }, { k: 'reason', l: 'Reason' }, { k: 'remarks', l: 'Remarks' }, { k: 'perubahan', l: 'Perubahan' }, { k: 'ru', l: 'Diperbarui' },
       { k: 'reworkplan', l: 'Rework Plan' }, { k: 'qtyrework', l: 'Qty Rework', t: 'num' }, { k: '_st', l: 'Status', t: 'badge' }
     ];
     const latest = `<div class="tbl-card rt-sec"><div class="head">Red Tag Terbaru
-        <small>${latestRows.length} tag · Qty ${sum(latestRows, 'qty')} pcs · Qty Rework ${sum(latestRows, 'qtyrework')} pcs · hanya data lama yang diedit (Remarks / Qty) dalam 2 hari terakhir (paling atas = terbaru), lalu hilang otomatis; data hasil impor tidak masuk</small></div>
-      ${latestRows.length ? tblScroll(renderTable({ cols: dayCols }, latestRows)) : '<div class="empty" style="padding:26px 22px">Tidak ada input atau update Remarks dalam 2 hari terakhir.</div>'}</div>`;
+        <small>${latestRows.length} tag · Qty ${sum(latestRows, 'qty')} pcs · Qty Rework ${sum(latestRows, 'qtyrework')} pcs · data lama yang berubah (Remarks / Qty / Qty Rework / Rework Plan), lewat edit atau upload Excel, dalam 2 hari terakhir (paling atas = terbaru), lalu hilang otomatis; baris baru tidak masuk</small></div>
+      ${latestRows.length ? tblScroll(renderTable({ cols: dayCols }, latestRows)) : '<div class="empty" style="padding:26px 22px">Tidak ada perubahan data lama dalam 2 hari terakhir.</div>'}</div>`;
 
     // --- 2) Status Red Tag yang sudah di-rework (Close / Rework) ---
     const grp = { Close: [], Rework: [], Open: [] };
@@ -355,9 +373,10 @@
     const charts = cfg.charts.map((c, ci) => {
       const m = {};
       rows.forEach(r => {
-        const key = r[c.k];
-        if (!key) return;
-        m[key] = (m[key] || 0) + (c.sum ? (Number(r[c.sum]) || 0) : 1);
+        [].concat(r[c.k] ?? []).forEach(key => {            // kunci boleh berupa daftar (mis. project "VF6, VF7")
+          if (!key) return;
+          m[key] = (m[key] || 0) + (c.sum ? (Number(r[c.sum]) || 0) : 1);
+        });
       });
       const arr = Object.entries(m).sort((a, b) => b[1] - a[1]);
       if (c.pie) return `<div class="chart"><h4>${c.t}</h4>${arr.length ? `<div class="pie-wrap col"><div class="gbox"><canvas id="c-pie-${ci}"></canvas></div><div class="pie-legend dscroll" id="c-pie-${ci}-lg">${legendHTML(arr.map(e => e[0]), arr.map(e => e[1]))}</div></div>` : '<div class="empty">Tidak ada data</div>'}</div>`;
@@ -406,11 +425,17 @@
       ${board ? boardHTML : `<div class="kpis">${kpis.map(k => `<div class="kpi"><div class="v">${k.v}</div><div class="l">${k.l}</div></div>`).join('')}</div>
       ${mod === 'rt' ? rtHTML(rows) : ''}
       ${top3HTML}
+      ${mod === 'rw' ? `
+      <div class="graphs">
+        <div class="chart"><h4>Tren per Bulan</h4><div class="gbox"><canvas id="g-trend"></canvas></div></div>
+        <div class="chart"><h4>${esc(cfg.pie ? cfg.pie.t : 'Komposisi — ' + cfg.charts[0].t)}</h4><div class="pie-wrap col"><div class="gbox"><canvas id="g-pie"></canvas></div><div class="pie-legend dscroll" id="g-pie-lg"></div></div></div>
+      </div>
+      <div class="charts">${charts}</div>` : `
       <div class="charts">${charts}</div>
       <div class="graphs">
         <div class="chart"><h4>Tren per Bulan</h4><div class="gbox"><canvas id="g-trend"></canvas></div></div>
         <div class="chart"><h4>${esc(cfg.pie ? cfg.pie.t : 'Komposisi — ' + cfg.charts[0].t)}</h4><div class="pie-wrap col"><div class="gbox"><canvas id="g-pie"></canvas></div><div class="pie-legend dscroll" id="g-pie-lg"></div></div></div>
-      </div>`}
+      </div>`}`}
       <div class="tbl-card"><div class="head">Data Table (${rows.length} baris)<small>geser / drag tabel (atas-bawah & kiri-kanan) untuk melihat semua data</small>${canDelete() ? '<button type="button" class="btn danger" id="f-delsel" disabled>Hapus Terpilih (0)</button>' : ''}</div>${renderTable(tblCfg, rows, canDelete() ? { select: true, edit: true } : undefined)}</div>
     </div>`;
 
@@ -590,8 +615,8 @@
       return `<div class="chart"><h4>Per ${esc(lab(k))} <span class="hint">· ${arr.length} item</span></h4><div class="bars-scroll dscroll">${arr.map(([x, v], i) =>
         `<div class="bar-row"><div class="lab" title="${esc(x)}">${esc(x)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%;background:${COLORS[i % COLORS.length]}"></div></div><div class="num">${v}</div></div>`).join('')}</div></div>`;
     }).join('');
-    const cols = [{ k: 'date', l: 'Date', t: 'date' }, { k: 'model', l: 'Model' }, { k: 'family', l: 'Family' }, { k: 'subfamily', l: 'Sub Family' },{ k: 'pn', l: 'P/N' }, { k: 'serial', l: 'No. Serial' }, { k: 'shift', l: 'Shift' }, { k: 'desc', l: 'Problem Description' }, { k: 'area', l: 'Area' }, { k: 'posisi', l: 'Position' }, { k: 'qty', l: 'Qty', t: 'num' }]
-      .filter(c => mine.some(r => r[c.k] !== undefined && r[c.k] !== ''));
+    const cols = [{ k: 'date', l: 'Date', t: 'date' }, { k: 'model', l: 'Model' }, { k: 'family', l: 'Family' }, { k: 'subfamily', l: 'Sub Family' },{ k: 'pn', l: 'P/N' }, { k: 'serial', l: 'No. Serial' }, { k: 'shift', l: 'Shift' }, { k: 'desc', l: 'Problem Description' }, { k: 'area', l: 'Area' }, { k: 'posisi', l: 'Position' }, { k: 'qty', l: 'Qty', t: 'num' }, { k: '_rw', l: 'Rework', t: 'rw' }]
+      .filter(c => c.t === 'rw' || mine.some(r => r[c.k] !== undefined && r[c.k] !== ''));
     const ov = document.createElement('div');
     ov.className = 'cd-overlay';
     ov.innerHTML = `<div class="dt-box" role="dialog" aria-modal="true">
@@ -610,6 +635,94 @@
     ov.querySelectorAll('.tbl-scroll').forEach(e => e.classList.add('dscroll', 'dt-tbl'));
     enableAllDrag(ov);
   }
+
+  /* ---------- Rework FTQ: klik kolom Rework pada defect -> tanggal, jumlah, dan siapa yang rework ---------- */
+  function openRework(id) {
+    const row = all.find(r => String(r._id) === String(id));
+    if (!row) return;
+    const canAdd = !!perm.input;
+    const ov = document.createElement('div');
+    ov.className = 'cd-overlay';
+    const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+    document.body.appendChild(ov);
+    const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+    let lastName = ''; try { lastName = localStorage.getItem('qc_rework_nama') || ''; } catch (e) {}
+
+    function paint() {
+      const cur = all.find(r => String(r._id) === String(id)) || row;
+      const list = rwAll.filter(x => String(x.ftq_id) === String(id));
+      const q = Number(cur.qty) || 0, done = list.reduce((a, x) => a + (Number(x.qty) || 0), 0), sisa = Math.max(0, q - done);
+      const status = done >= q ? 'Selesai' : done > 0 ? 'Sebagian' : 'Belum rework';
+      const names = [...new Set(rwAll.map(x => x.nama).filter(Boolean))];
+      const info = [['Tanggal defect', cur.date], ['Model', cur.model], ['Family', cur.family], ['P/N', cur.pn], ['Problem', cur.problem], ['Deskripsi', cur.desc], ['Area', cur.area], ['Position', cur.posisi], ['No. Serial', cur.serial]]
+        .filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
+      const rwRows = list.map(x => `<tr><td class="mono">${esc(x.date)}</td><td class="mono">${esc(x.qty)}</td><td>${esc(x.nama)}</td><td>${esc(x.catatan || '')}</td>${canDelete() ? `<td><button type="button" class="btn danger" style="padding:4px 10px" data-rwdel="${esc(x.id)}">Hapus</button></td>` : ''}</tr>`).join('');
+      ov.innerHTML = `<div class="rw-box" role="dialog" aria-modal="true">
+        <div style="display:flex;align-items:center;gap:12px"><h3 style="font-size:20px;margin:0">Rework Defect: ${esc(cur.problem)}</h3>
+          <span class="rw-btn ${done >= q ? 'rw-done' : done > 0 ? 'rw-part' : 'rw-none'}" style="margin-left:6px">${status}</span>
+          <button type="button" class="btn" data-rw-x style="margin-left:auto">Tutup ✕</button></div>
+        <div class="rw-info">${info}<div><span>Qty defect</span><b>${q} pcs</b></div></div>
+        <div style="font-size:13px"><b>${done}</b> dari <b>${q}</b> pcs sudah di-rework · sisa <b>${sisa}</b> pcs</div>
+        <div class="rw-prog"><div style="width:${q ? Math.min(100, done / q * 100).toFixed(1) : 0}%"></div></div>
+        ${rwErr ? `<div class="clear-banner" style="margin-top:12px">Tabel rework belum ada di database. Jalankan <b>supabase/15-ftq-rework.sql</b> di Supabase (SQL Editor), lalu refresh halaman.</div>` : `
+        <div class="rw-sec"><h4>Riwayat rework (${list.length})</h4>
+          <div class="tbl-scroll" style="max-height:240px;overflow:auto"><table><thead><tr><th>Tanggal Rework</th><th>Qty</th><th>Rework oleh</th><th>Catatan</th>${canDelete() ? '<th>Aksi</th>' : ''}</tr></thead>
+          <tbody>${rwRows || `<tr><td colspan="5" class="empty" style="text-align:center;padding:18px">Belum ada rework untuk defect ini.</td></tr>`}</tbody></table></div></div>
+        ${canAdd ? (sisa > 0 ? `<div class="rw-sec"><h4>Tambah rework</h4>
+          <div class="rw-form">
+            <label>Tanggal rework<input type="date" id="rw-date" value="${today()}"></label>
+            <label>Qty (maks ${sisa})<input type="number" id="rw-qty" min="1" max="${sisa}" value="${sisa}"></label>
+            <label>Rework oleh<input type="text" id="rw-nama" list="rw-names" placeholder="Nama operator" value="${esc(lastName)}"><datalist id="rw-names">${names.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label>
+            <label>Catatan (opsional)<input type="text" id="rw-cat"></label>
+            <button type="button" class="btn accent" id="rw-save">Simpan rework</button></div></div>`
+          : `<div class="note" style="margin-top:12px;font-size:13px;color:var(--muted)">Seluruh qty defect ini sudah di-rework.</div>`)
+          : `<div class="note" style="margin-top:12px;font-size:13px;color:var(--muted)">Hanya Admin dan Engineering yang dapat menambah data rework.</div>`}`}
+      </div>`;
+      ov.querySelector('[data-rw-x]').addEventListener('click', close);
+      const sv = ov.querySelector('#rw-save');
+      if (sv) sv.addEventListener('click', async () => {
+        const date = ov.querySelector('#rw-date').value, qty = parseInt(ov.querySelector('#rw-qty').value, 10), nama = ov.querySelector('#rw-nama').value.trim(), catatan = ov.querySelector('#rw-cat').value.trim();
+        if (!date) return toast('Isi tanggal rework.', true);
+        if (!Number.isFinite(qty) || qty < 1) return toast('Qty rework minimal 1.', true);
+        if (qty > sisa) return toast('Qty rework melebihi sisa defect (' + sisa + ' pcs).', true);
+        if (!nama) return toast('Isi nama yang melakukan rework.', true);
+        sv.disabled = true;
+        const err = await addRework({ ftq_id: id, date, qty, nama, catatan });
+        sv.disabled = false;
+        if (err) return toast('Gagal menyimpan rework: ' + err.message, true);
+        try { localStorage.setItem('qc_rework_nama', nama); } catch (e) {}
+        lastName = nama;
+        toast('Rework tersimpan ✔');
+        await syncRework();
+        paint();
+      });
+      ov.querySelectorAll('[data-rwdel]').forEach(b => b.addEventListener('click', async () => {
+        if (!canPermDelete()) { adminDeleteNotice(); return; }
+        if (!confirm('Hapus catatan rework ini secara permanen?')) return;
+        const err = await deleteRework(b.dataset.rwdel);
+        if (err) return toast('Gagal menghapus: ' + err.message, true);
+        toast('Rework dihapus.');
+        await syncRework();
+        paint();
+      }));
+    }
+    paint();
+  }
+  // Muat ulang data rework saja, lalu gambar ulang tabel di belakang dialog
+  async function syncRework() {
+    const rw = await loadRework();
+    rwAll = rw.rows; rwErr = rw.error;
+    attachRework(all, rwAll);
+    sig = '';
+    render();
+  }
+  if (mod === 'ftq') document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('button[data-rw]');
+    if (b) openRework(b.dataset.rw);
+  });
 
   /* ---------- Board SCAR (sesuai tampilan Power BI) ---------- */
   function drawBoard(rows) {
@@ -686,7 +799,7 @@
     cfg.charts.forEach((c, ci) => {
       const el = $('#c-pie-' + ci); if (!el) return;
       const m = {};
-      rows.forEach(r => { const k = r[c.k]; if (k) m[k] = (m[k] || 0) + (c.sum ? (Number(r[c.sum]) || 0) : 1); });
+      rows.forEach(r => { [].concat(r[c.k] ?? []).forEach(k => { if (k) m[k] = (m[k] || 0) + (c.sum ? (Number(r[c.sum]) || 0) : 1); }); });
       const e = Object.entries(m).sort((a, b) => b[1] - a[1]);
       gcharts.push(new Chart(el, {
         type: 'pie', plugins: [valueLabels],
@@ -699,7 +812,7 @@
     // 1) Tren per bulan
     const byMonth = {};
     rows.forEach(r => { const ym = r.date.slice(0, 7); byMonth[ym] = (byMonth[ym] || 0) + val(r); });
-    const keys = Object.keys(byMonth).sort();
+    const keys = Object.keys(byMonth).sort().filter(k => k >= '2026-01');   // tren mulai dari Januari 2026
     const labels = [], data = [];
     if (keys.length) {
       let [y, m] = keys[0].split('-').map(Number);
@@ -727,11 +840,11 @@
     const norm = v => String(v ?? '').trim();
     const comp = {};
     if (pc.only) pc.only.forEach(k => { comp[k] = 0; });                 // IB & ROB selalu tampil walau salah satunya 0
-    rows.forEach(r => {
-      let k = norm(r[pc.k]); if (!k) return;
+    rows.forEach(r => [].concat(r[pc.k] ?? []).forEach(kk => {
+      let k = norm(kk); if (!k) return;
       if (pc.only) { const hit = pc.only.find(o => o.toUpperCase() === k.toUpperCase()); if (!hit) return; k = hit; }
       comp[k] = (comp[k] || 0) + pval(r);
-    });
+    }));
     const entries = Object.entries(comp).sort((a, b) => b[1] - a[1]);
     const noData = !entries.some(e => e[1] > 0);
     const POS_COLOR = { IB: '#5BB8F0', ROB: '#7BD389' };                 // warna tetap: IB biru muda, ROB hijau muda
@@ -758,10 +871,11 @@
   // Ambil data dari database. Bila tampilan sedang dikosongkan, baris lama tetap disembunyikan (hanya data baru yang tampil).
   // force=false (auto-refresh): menggambar ulang hanya bila datanya berubah.
   async function reload(force) {
-    const rows = await loadData(mod);
+    const [rows, rw] = await Promise.all([loadData(mod), mod === 'ftq' ? loadRework() : Promise.resolve(null)]);
     lastLoad = Date.now();
+    if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); }
     const shown = cleared ? rows.filter(r => !hidden.has(String(r._id))) : rows;
-    const nsig = shown.length + '|' + shown.map(r => r._id).join(',');
+    const nsig = shown.length + '|' + shown.map(r => r._id).join(',') + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',');
     if (!force && nsig === sig) return;
     sig = nsig;
     all = shown;

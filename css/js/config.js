@@ -182,6 +182,42 @@ const MODULES = {
       { k: 'reason', l: 'Reason' }, { k: 'remarks', l: 'Remarks' }, { k: 'qtyrework', l: 'Qty Rework', t: 'num' }
     ],
     seed: []
+  },
+
+  rw: {
+    name: 'Rework', slug: 'rework', storeKey: 'rw_data_v1', idKey: 'no',
+    desc: 'Catatan rework harness per dokumen: isi rework, project, family, dan nomor dokumen (No. Doc).',
+    filters: [{ k: 'project', label: 'Project' }, { k: 'family', label: 'Family' }],
+    kpis: r => {
+      const bln = new Date().toISOString().slice(0, 7);
+      return [
+        { v: r.length,                                               l: 'Total Dokumen Rework' },
+        { v: new Set(r.flatMap(x => x._projects || [])).size,        l: 'Project Terlibat' },
+        { v: uniq(r, 'family'),                                      l: 'Jumlah Family' },
+        { v: r.filter(x => String(x.date || '').slice(0, 7) === bln).length, l: 'Rework Bulan Ini' }
+      ];
+    },
+    pie: { t: 'Rework by Project', k: '_projects' },          // satu dokumen untuk "VF6, VF7" dihitung ke VF6 dan VF7
+    charts: [
+      { t: 'Rework by Family',        k: 'family' },
+      { t: 'Rework by Jenis Masalah', k: '_jenis' }
+    ],
+    /* Urutan & judul kolom = format Excel rework (No., Date, Content Rework, Project, Family, No. Doc) */
+    fields: [
+      { k: 'no',      label: 'No. Doc',        type: 'text',   req: 1 },
+      { k: 'date',    label: 'Date',           type: 'date',   req: 1, def: 'today' },
+      { k: 'content', label: 'Content Rework', type: 'text',   req: 1 },
+      { k: 'project', label: 'Project',        type: 'text',   req: 1 },
+      { k: 'family',  label: 'Family',         type: 'select', req: 1, other: 'Other', opts: ['Engine','Body','Small','IP','HV','Baterai PDU','Other'] }
+    ],
+    xl: [
+      ['_no','No.'], ['date','Date'], ['content','Content Rework'], ['project','Project'], ['family','Family'], ['no','No. Doc']
+    ],
+    cols: [
+      { k: 'no', l: 'No. Doc' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'content', l: 'Content Rework' },
+      { k: 'project', l: 'Project' }, { k: 'family', l: 'Family' }
+    ],
+    seed: []
   }
 };
 
