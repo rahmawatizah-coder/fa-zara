@@ -119,7 +119,10 @@ const MODULES = {
       { k: 'qty',      label: 'Qty Case',            type: 'number', req: 1, def: 1 },
       { k: 'action',   label: 'Action Plan',         type: 'text' },
       { k: 'status',   label: 'Status',              type: 'select', req: 1, other: 'Other', opts: ['Open','Closed with specified reason','Waiting for SQM approval','Closed with countermeasure','Closed','Open without containment','Permanent Corrective Action','N/A','Other'] },
+<<<<<<< HEAD
       { k: 'closedate', label: 'Close Date',         type: 'date' },
+=======
+>>>>>>> ebe750e63a6f2182807418cc789e11be0f701ea4
       { k: 'supplier', label: 'Supplier',            type: 'text' },
       { k: 'due',      label: 'Due Date',            type: 'date' }
     ],
