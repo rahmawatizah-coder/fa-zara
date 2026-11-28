@@ -19,7 +19,7 @@
   let hiddenCount = 0;
   let sig = '';             // "sidik jari" data terakhir, supaya auto-refresh tidak menggambar ulang bila tidak ada perubahan
   let lastLoad = 0;
-  let rwAll = [], rwErr = null;   // catatan rework FTQ (tabel ftq_rework)
+  let rwAll = [], rwErr = null, rwDocs = [];   // catatan rework FTQ (tabel ftq_rework)
 
   // Gaya tambahan: tabel bisa digeser (atas-bawah & kiri-kanan) + dialog Clear Data
   const css = document.createElement('style');
@@ -655,14 +655,15 @@
       const cur = all.find(r => String(r._id) === String(id)) || row;
       const list = rwAll.filter(x => String(x.ftq_id) === String(id));
       const q = Number(cur.qty) || 0, done = list.reduce((a, x) => a + (Number(x.qty) || 0), 0), sisa = Math.max(0, q - done);
-      const status = done >= q ? 'Selesai' : done > 0 ? 'Sebagian' : 'Belum rework';
+      const docs = cur._rwdocs || [];
+      const status = done >= q ? 'Selesai' : done > 0 ? 'Sebagian' : docs.length ? 'Sudah dirework (dokumen)' : 'Belum rework';
       const names = [...new Set(rwAll.map(x => x.nama).filter(Boolean))];
       const info = [['Tanggal defect', cur.date], ['Model', cur.model], ['Family', cur.family], ['P/N', cur.pn], ['Problem', cur.problem], ['Deskripsi', cur.desc], ['Area', cur.area], ['Position', cur.posisi], ['No. Serial', cur.serial]]
         .filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
       const rwRows = list.map(x => `<tr><td class="mono">${esc(x.date)}</td><td class="mono">${esc(x.qty)}</td><td>${esc(x.nama)}</td><td>${esc(x.catatan || '')}</td>${canDelete() ? `<td><button type="button" class="btn danger" style="padding:4px 10px" data-rwdel="${esc(x.id)}">Hapus</button></td>` : ''}</tr>`).join('');
       ov.innerHTML = `<div class="rw-box" role="dialog" aria-modal="true">
         <div style="display:flex;align-items:center;gap:12px"><h3 style="font-size:20px;margin:0">Rework Defect: ${esc(cur.problem)}</h3>
-          <span class="rw-btn ${done >= q ? 'rw-done' : done > 0 ? 'rw-part' : 'rw-none'}" style="margin-left:6px">${status}</span>
+          <span class="rw-btn ${done >= q || (!done && docs.length) ? 'rw-done' : done > 0 ? 'rw-part' : 'rw-none'}" style="margin-left:6px">${status}</span>
           <button type="button" class="btn" data-rw-x style="margin-left:auto">Tutup ✕</button></div>
         <div class="rw-info">${info}<div><span>Qty defect</span><b>${q} pcs</b></div></div>
         <div style="font-size:13px"><b>${done}</b> dari <b>${q}</b> pcs sudah di-rework · sisa <b>${sisa}</b> pcs</div>
@@ -671,6 +672,10 @@
         <div class="rw-sec"><h4>Riwayat rework (${list.length})</h4>
           <div class="tbl-scroll" style="max-height:240px;overflow:auto"><table><thead><tr><th>Tanggal Rework</th><th>Qty</th><th>Rework oleh</th><th>Catatan</th>${canDelete() ? '<th>Aksi</th>' : ''}</tr></thead>
           <tbody>${rwRows || `<tr><td colspan="5" class="empty" style="text-align:center;padding:18px">Belum ada rework untuk defect ini.</td></tr>`}</tbody></table></div></div>
+        <div class="rw-sec"><h4>Dokumen rework dari file upload (${docs.length})</h4>
+          <div class="tbl-scroll" style="max-height:200px;overflow:auto"><table><thead><tr><th>No. Doc</th><th>Date</th><th>Content Rework</th><th>Project</th><th>Family</th></tr></thead>
+          <tbody>${docs.map(d => `<tr><td class="mono">${esc(d.no)}</td><td class="mono">${esc(d.date)}</td><td>${esc(d.content)}</td><td>${esc(d.project)}</td><td>${esc(d.family)}</td></tr>`).join('') || `<tr><td colspan="5" class="empty" style="text-align:center;padding:14px">Tidak ada dokumen rework yang cocok (Project, Family, Content).</td></tr>`}</tbody></table></div>
+          <div style="font-size:12px;color:var(--muted);margin-top:6px">Dicocokkan dari Project = Model, Family, dan Content tanpa serial.</div></div>
         ${canAdd ? (sisa > 0 ? `<div class="rw-sec"><h4>Tambah rework</h4>
           <div class="rw-form">
             <label>Tanggal rework<input type="date" id="rw-date" value="${today()}"></label>
@@ -715,13 +720,13 @@
   async function syncRework() {
     const rw = await loadRework();
     rwAll = rw.rows; rwErr = rw.error;
-    attachRework(all, rwAll);
+    attachRework(all, rwAll); attachRwDocs(all, rwDocs);
     sig = '';
     render();
   }
   if (mod === 'ftq') document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('button[data-rw]');
-    if (b) openRework(b.dataset.rw);
+    if (b) { const row = (typeof all !== 'undefined' ? all : []).find(r => String(r._id) === String(b.dataset.rw)); if (!row || isMissingDefect(row)) openRework(b.dataset.rw); }
   });
 
   /* ---------- Board SCAR (sesuai tampilan Power BI) ---------- */
@@ -871,11 +876,12 @@
   // Ambil data dari database. Bila tampilan sedang dikosongkan, baris lama tetap disembunyikan (hanya data baru yang tampil).
   // force=false (auto-refresh): menggambar ulang hanya bila datanya berubah.
   async function reload(force) {
-    const [rows, rw] = await Promise.all([loadData(mod), mod === 'ftq' ? loadRework() : Promise.resolve(null)]);
+    const [rows, rw, docs] = await Promise.all([loadData(mod), mod === 'ftq' ? loadRework() : Promise.resolve(null), mod === 'ftq' ? loadRwDocs() : Promise.resolve(null)]);
     lastLoad = Date.now();
-    if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); }
+    if (docs) rwDocs = docs;
+    if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); attachRwDocs(rows, rwDocs); }
     const shown = cleared ? rows.filter(r => !hidden.has(String(r._id))) : rows;
-    const nsig = shown.length + '|' + shown.map(r => r._id).join(',') + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',');
+    const nsig = shown.length + '|' + shown.map(r => r._id).join(',') + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',') + '|rd' + rwDocs.map(x => x.no).join(',');
     if (!force && nsig === sig) return;
     sig = nsig;
     all = shown;
