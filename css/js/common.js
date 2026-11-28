@@ -72,7 +72,7 @@ function toast(msg, bad) {
 /* ---------- DATA (Supabase) ---------- */
 // Kolom "desc" di aplikasi = kolom "description" di database
 const toDb = r => { const o = { ...r }; Object.keys(o).forEach(k => { if (k[0] === '_') delete o[k]; });
-  ['due', 'proddate'].forEach(k => { if (k in o && (o[k] === '' || o[k] == null)) o[k] = null; });   // kolom tanggal opsional: kosong = NULL
+  ['due', 'proddate', 'closedate'].forEach(k => { if (k in o && (o[k] === '' || o[k] == null)) o[k] = null; });   // kolom tanggal opsional: kosong = NULL
   if ('desc' in o) { o.description = o.desc; delete o.desc; } return o; };
 const fromDb = r => {
   const o = { ...r };
