@@ -72,7 +72,7 @@ function toast(msg, bad) {
 /* ---------- DATA (Supabase) ---------- */
 // Kolom "desc" di aplikasi = kolom "description" di database
 const toDb = r => { const o = { ...r }; Object.keys(o).forEach(k => { if (k[0] === '_') delete o[k]; });
-  ['due', 'proddate'].forEach(k => { if (k in o && (o[k] === '' || o[k] == null)) o[k] = null; });   // kolom tanggal opsional: kosong = NULL
+  ['due', 'proddate', 'closedate'].forEach(k => { if (k in o && (o[k] === '' || o[k] == null)) o[k] = null; });   // kolom tanggal opsional: kosong = NULL
   if ('desc' in o) { o.description = o.desc; delete o.desc; } return o; };
 const fromDb = r => {
   const o = { ...r };
@@ -159,11 +159,47 @@ async function deleteRework(id) {
   if (error) return error;
   return (data && data.length) ? null : { message: 'Tidak ada baris yang terhapus (hanya Engineering yang boleh menghapus).' };
 }
+// Hanya defect "Missing" (missing component) yang disambungkan ke rework; problem lain sumber reworknya dari file Rework yang diupload
+// Missing Clip TIDAK di-rework; missing connector / wire / TPA / lever / cavity / dll disambungkan.
+const isMissingDefect = r => /missing/i.test(String(r && r.problem || '')) && !/^\s*\w+\s+clip\b/i.test(String(r && r.desc || ''));
 // Pasang total rework ke tiap baris FTQ: _rwq = total qty rework, _rwn = jumlah catatan rework
 function attachRework(rows, rw) {
   const m = new Map();
   rw.forEach(x => { const a = m.get(String(x.ftq_id)) || { q: 0, n: 0 }; a.q += Number(x.qty) || 0; a.n++; m.set(String(x.ftq_id), a); });
   rows.forEach(r => { const a = m.get(String(r._id)); r._rwq = a ? a.q : 0; r._rwn = a ? a.n : 0; });
+  return rows;
+}
+
+/* ---------- SAMBUNGAN FTQ <-> DOKUMEN REWORK (file upload) ----------
+   Dicocokkan lewat Project (= Model), Family, dan Content tanpa serial (kata yang memuat angka dibuang, mis. "MISSING CONN 15487798" -> "missing conn";
+   tiap kata Content harus cocok awalan dengan kata di Problem/Deskripsi FTQ, jadi "conn" cocok "Connector"). Tanggal rework tidak boleh sebelum tanggal defect. */
+async function loadRwDocs() {
+  if (!sb) return [];
+  const out = [], size = 1000;
+  for (let from = 0; ; from += size) {
+    const { data, error } = await sb.from('rework').select('*').order('date', { ascending: true }).range(from, from + size - 1);
+    if (error) return out.map(fromDb);              // tabel rework belum ada: sambungan dilewati tanpa pesan
+    out.push(...data);
+    if (data.length < size) break;
+  }
+  return out.map(fromDb);
+}
+const rwWordsOf = t => String(t || '').toLowerCase().split(/[^a-z0-9]+/).filter(w => w && !/\d/.test(w));
+const rwNorm = t => String(t || '').toLowerCase().replace(/\s+/g, '');
+function rwMatch(r, d) {
+  const fam = rwNorm(d.family), rf = rwNorm(r.family);
+  if (fam && rf && fam !== rf) return false;
+  const projs = String(d.project || '').split(/[,;/&]+|\s+dan\s+/i).map(rwNorm).filter(Boolean), m = rwNorm(r.model);
+  if (projs.length && !projs.some(p => m === p || m.startsWith(p))) return false;
+  const dw = rwWordsOf(d.content);
+  if (!dw.length) return false;
+  const fw = rwWordsOf((r.problem || '') + ' ' + (r.desc || ''));
+  if (!dw.every(w => fw.some(x => x.startsWith(w) || (x.length >= 3 && w.startsWith(x))))) return false;
+  if (d.date && r.date && String(d.date) < String(r.date)) return false;
+  return true;
+}
+function attachRwDocs(rows, docs) {
+  rows.forEach(r => { r._rwdocs = (docs && isMissingDefect(r)) ? docs.filter(d => rwMatch(r, d)) : []; });
   return rows;
 }
 
@@ -236,8 +272,9 @@ function renderTable(cfg, rows, opts) {
   const body = rows.map(r => '<tr>' + (sel ? `<td><input type="checkbox" data-sel="${esc(r._id)}"></td>` : '') + cols.map(c => {
     const v = r[c.k];
     if (c.t === 'rw') {
-      const q = Number(r.qty) || 0, d = r._rwq || 0, cls = d >= q ? 'rw-done' : d > 0 ? 'rw-part' : 'rw-none';
-      return `<td><button type="button" class="rw-btn ${cls}" data-rw="${esc(r._id)}" title="Klik untuk melihat detail rework">${d}/${q} · ${d >= q ? 'Selesai' : d > 0 ? 'Sebagian' : 'Belum'} ›</button></td>`;
+      if (!isMissingDefect(r)) return '<td class="mono" title="Rework hanya disambungkan untuk Missing Component; sumber lain dari file Rework yang diupload">–</td>';
+      const q = Number(r.qty) || 0, d = r._rwq || 0, nd = (r._rwdocs || []).length, ok = d > 0 || nd > 0, cls = ok ? 'rw-done' : 'rw-none';   // ada data rework (catatan atau dokumen file upload) = sudah dirework
+      return `<td><button type="button" class="rw-btn ${cls}" data-rw="${esc(r._id)}" title="Klik untuk melihat detail rework">${d > 0 ? 'Sudah dirework (' + d + '/' + q + ')' : nd > 0 ? 'Sudah dirework (' + nd + ' dok)' : 'Belum dirework'} ›</button></td>`;
     }
     if (c.t === 'badge') return `<td>${badge(v)}</td>`;
     if (c.t === 'date' || c.t === 'num') return `<td class="mono">${esc(v)}</td>`;
