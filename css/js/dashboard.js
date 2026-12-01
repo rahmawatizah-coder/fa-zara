@@ -19,7 +19,7 @@
   let hiddenCount = 0;
   let sig = '';             // "sidik jari" data terakhir, supaya auto-refresh tidak menggambar ulang bila tidak ada perubahan
   let lastLoad = 0;
-  let rwAll = [], rwErr = null, rwDocs = [];   // catatan rework FTQ (tabel ftq_rework)
+  let rwAll = [], rwErr = null;   // catatan rework FTQ (tabel ftq_rework)
 
   // Gaya tambahan: tabel bisa digeser (atas-bawah & kiri-kanan) + dialog Clear Data
   const css = document.createElement('style');
@@ -115,7 +115,7 @@
     @media(max-width:700px){.rt-stats{grid-template-columns:1fr}}
     /* Board SCAR */
     .board .b-row{display:grid;gap:16px;margin-bottom:16px}
-    .board .b1{grid-template-columns:1.5fr 1.2fr 1.2fr .8fr;grid-template-rows:400px}.board .b2{grid-template-columns:1fr 1.25fr 1fr 1fr}.board .b3{grid-template-columns:2fr 1fr}.board .b3 .gbox{height:250px}.close-sum{display:grid;gap:10px;padding:4px 2px}.close-sum .cs{display:flex;justify-content:space-between;align-items:baseline;border:1px solid #eceff3;border-radius:10px;padding:10px 14px}.close-sum .cs b{font-size:22px}.close-sum .cs span{color:#6b7280;font-size:13px}
+    .board .b1{grid-template-columns:1.5fr 1.2fr 1.2fr .8fr;grid-template-rows:400px}.board .b2{grid-template-columns:1fr 1.25fr 1fr 1fr}
     .board .chart{padding:16px 18px;min-height:0;min-width:0}.board .chart h4{text-align:center;margin-bottom:10px}
     .board .gbox{height:328px}.board .b2 .gbox{height:250px}
     .board .pie-wrap .gbox{height:328px}.board .pie-wrap .pie-legend{max-height:328px}.board .pie-wrap.col .gbox{height:170px}
@@ -128,7 +128,7 @@
     .chip{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;font-size:13px;padding:6px 10px;border-radius:6px;background:#EAF5FD;border:1px solid #BFE0F5;color:#1F6C99}
     .chip.on{background:#5BB8F0;color:#0B3550;font-weight:700;border-color:#5BB8F0}
     .xscroll{overflow-x:auto;overflow-y:hidden;cursor:grab}
-    @media(max-width:1200px){.board .b1,.board .b2{grid-template-columns:1fr 1fr}.board .b3{grid-template-columns:1fr}}
+    @media(max-width:1200px){.board .b1,.board .b2{grid-template-columns:1fr 1fr}}
     @media(max-width:700px){.board .b1,.board .b2{grid-template-columns:1fr}}`;
   document.head.appendChild(css);
 
@@ -360,7 +360,6 @@
       ? sortRows(all).filter(r =>
           (!st.iFrom || r.date >= st.iFrom) && (!st.iTo || r.date <= st.iTo) &&
           (!st.pFrom || (r.proddate && r.proddate >= st.pFrom)) && (!st.pTo || (r.proddate && r.proddate <= st.pTo)) &&
-          (!st.cFrom || (r.closedate && r.closedate >= st.cFrom)) && (!st.cTo || (r.closedate && r.closedate <= st.cTo)) &&
           (!yset.size || yset.has(r.date.slice(0, 4))))
       : sortRows(all).filter(r =>
           (!st.year  || r.date.slice(0, 4) === st.year) &&
@@ -405,7 +404,6 @@
         <div class="b-slicers">
           <div class="slicer"><h5>Issue Date <small>${st.iFrom || st.iTo ? '· dipilih' : '· All Periods'}</small></h5><div class="dr"><span>Dari</span><input type="date" class="inp" data-b="iFrom" value="${esc(st.iFrom || '')}"></div><div class="dr"><span>Sampai</span><input type="date" class="inp" data-b="iTo" value="${esc(st.iTo || '')}"></div></div>
           <div class="slicer"><h5>Production Date <small>${st.pFrom || st.pTo ? '· dipilih' : '· All Periods'}</small></h5><div class="dr"><span>Dari</span><input type="date" class="inp" data-b="pFrom" value="${esc(st.pFrom || '')}"></div><div class="dr"><span>Sampai</span><input type="date" class="inp" data-b="pTo" value="${esc(st.pTo || '')}"></div></div>
-          <div class="slicer"><h5>Close Date <small>${st.cFrom || st.cTo ? '· dipilih' : '· All Periods'}</small></h5><div class="dr"><span>Dari</span><input type="date" class="inp" data-b="cFrom" value="${esc(st.cFrom || '')}"></div><div class="dr"><span>Sampai</span><input type="date" class="inp" data-b="cTo" value="${esc(st.cTo || '')}"></div></div>
           <div class="slicer years"><h5>Years</h5><div class="chips dscroll">${boardYears.map(y => `<button type="button" class="chip${yset.has(y) ? ' on' : ''}" data-year="${y}">${y}</button>`).join('') || '<small>Tidak ada data</small>'}</div></div>
         </div>
       </div>
@@ -414,10 +412,6 @@
         <div class="chart"><h4>Total Scar by Status</h4><div class="xscroll dscroll" id="b-status-x"><div id="b-status-w" style="height:250px"><canvas id="b-status"></canvas></div></div></div>
         <div class="chart"><h4>Total Scar by 4M Analysis</h4><div class="pie-wrap col"><div class="gbox"><canvas id="b-4m"></canvas></div><div class="pie-legend dscroll" id="b-4m-lg"></div></div></div>
         <div class="chart"><h4>Total Scar by Years</h4><div class="gbox"><canvas id="b-years"></canvas></div></div>
-      </div>
-      <div class="b-row b3">
-        <div class="chart"><h4>Total Scar Ditutup by Close Date (per Bulan)</h4><div class="gbox"><canvas id="b-close"></canvas></div></div>
-        <div class="chart"><h4>Ringkasan Close Date</h4><div id="b-close-sum" class="close-sum"></div></div>
       </div>
     </div>`;
     const top3HTML = (!cfg.top3 || board) ? '' : top3Cards(rows);
@@ -661,15 +655,14 @@
       const cur = all.find(r => String(r._id) === String(id)) || row;
       const list = rwAll.filter(x => String(x.ftq_id) === String(id));
       const q = Number(cur.qty) || 0, done = list.reduce((a, x) => a + (Number(x.qty) || 0), 0), sisa = Math.max(0, q - done);
-      const docs = cur._rwdocs || [];
-      const status = done >= q ? 'Selesai' : done > 0 ? 'Sebagian' : docs.length ? 'Sudah dirework (dokumen)' : 'Belum rework';
+      const status = done >= q ? 'Selesai' : done > 0 ? 'Sebagian' : 'Belum rework';
       const names = [...new Set(rwAll.map(x => x.nama).filter(Boolean))];
       const info = [['Tanggal defect', cur.date], ['Model', cur.model], ['Family', cur.family], ['P/N', cur.pn], ['Problem', cur.problem], ['Deskripsi', cur.desc], ['Area', cur.area], ['Position', cur.posisi], ['No. Serial', cur.serial]]
         .filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
       const rwRows = list.map(x => `<tr><td class="mono">${esc(x.date)}</td><td class="mono">${esc(x.qty)}</td><td>${esc(x.nama)}</td><td>${esc(x.catatan || '')}</td>${canDelete() ? `<td><button type="button" class="btn danger" style="padding:4px 10px" data-rwdel="${esc(x.id)}">Hapus</button></td>` : ''}</tr>`).join('');
       ov.innerHTML = `<div class="rw-box" role="dialog" aria-modal="true">
         <div style="display:flex;align-items:center;gap:12px"><h3 style="font-size:20px;margin:0">Rework Defect: ${esc(cur.problem)}</h3>
-          <span class="rw-btn ${done >= q || (!done && docs.length) ? 'rw-done' : done > 0 ? 'rw-part' : 'rw-none'}" style="margin-left:6px">${status}</span>
+          <span class="rw-btn ${done >= q ? 'rw-done' : done > 0 ? 'rw-part' : 'rw-none'}" style="margin-left:6px">${status}</span>
           <button type="button" class="btn" data-rw-x style="margin-left:auto">Tutup ✕</button></div>
         <div class="rw-info">${info}<div><span>Qty defect</span><b>${q} pcs</b></div></div>
         <div style="font-size:13px"><b>${done}</b> dari <b>${q}</b> pcs sudah di-rework · sisa <b>${sisa}</b> pcs</div>
@@ -678,10 +671,6 @@
         <div class="rw-sec"><h4>Riwayat rework (${list.length})</h4>
           <div class="tbl-scroll" style="max-height:240px;overflow:auto"><table><thead><tr><th>Tanggal Rework</th><th>Qty</th><th>Rework oleh</th><th>Catatan</th>${canDelete() ? '<th>Aksi</th>' : ''}</tr></thead>
           <tbody>${rwRows || `<tr><td colspan="5" class="empty" style="text-align:center;padding:18px">Belum ada rework untuk defect ini.</td></tr>`}</tbody></table></div></div>
-        <div class="rw-sec"><h4>Dokumen rework dari file upload (${docs.length})</h4>
-          <div class="tbl-scroll" style="max-height:200px;overflow:auto"><table><thead><tr><th>No. Doc</th><th>Date</th><th>Content Rework</th><th>Project</th><th>Family</th></tr></thead>
-          <tbody>${docs.map(d => `<tr><td class="mono">${esc(d.no)}</td><td class="mono">${esc(d.date)}</td><td>${esc(d.content)}</td><td>${esc(d.project)}</td><td>${esc(d.family)}</td></tr>`).join('') || `<tr><td colspan="5" class="empty" style="text-align:center;padding:14px">Tidak ada dokumen rework yang cocok (Project, Family, Content).</td></tr>`}</tbody></table></div>
-          <div style="font-size:12px;color:var(--muted);margin-top:6px">Dicocokkan dari Project = Model, Family, dan Content tanpa serial.</div></div>
         ${canAdd ? (sisa > 0 ? `<div class="rw-sec"><h4>Tambah rework</h4>
           <div class="rw-form">
             <label>Tanggal rework<input type="date" id="rw-date" value="${today()}"></label>
@@ -726,13 +715,13 @@
   async function syncRework() {
     const rw = await loadRework();
     rwAll = rw.rows; rwErr = rw.error;
-    attachRework(all, rwAll); attachRwDocs(all, rwDocs);
+    attachRework(all, rwAll);
     sig = '';
     render();
   }
   if (mod === 'ftq') document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('button[data-rw]');
-    if (b) { const row = (typeof all !== 'undefined' ? all : []).find(r => String(r._id) === String(b.dataset.rw)); if (!row || isMissingDefect(row)) openRework(b.dataset.rw); }
+    if (b) openRework(b.dataset.rw);
   });
 
   /* ---------- Board SCAR (sesuai tampilan Power BI) ---------- */
@@ -782,18 +771,6 @@
     $('#b-4m-lg').innerHTML = legendHTML(m4.map(e => e[0]), m4.map(e => e[1]));
     // 7) Years (kolom merah)
     mk('b-years', 'bar', count(r => r.date.slice(0, 4)).sort((a, b) => a[0].localeCompare(b[0])), { backgroundColor: '#FF8A80', maxBarThickness: 44 }, { scales: barScales });
-    // 8) Close Date: jumlah SCAR yang ditutup per bulan (hanya baris yang Close Date-nya terisi)
-    const withClose = rows.filter(r => r.closedate);
-    const cm = new Map(); withClose.forEach(r => { const k = String(r.closedate).slice(0, 7); cm.set(k, (cm.get(k) || 0) + 1); });
-    const cEntries = [...cm.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, v]) => [MONTHS[+k.slice(5, 7) - 1].slice(0, 3) + ' ' + k.slice(0, 4), v]);
-    mk('b-close', 'bar', cEntries, { backgroundColor: '#80CBC4', maxBarThickness: 40 }, { scales: barScales });
-    const sumEl = $('#b-close-sum');
-    if (sumEl) {
-      const last = withClose.map(r => String(r.closedate)).sort().pop();
-      const fd = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? m[3] + ' ' + MONTHS[+m[2] - 1].slice(0, 3) + ' ' + m[1] : '-'; };
-      sumEl.innerHTML = [['Sudah ada Close Date', withClose.length], ['Belum ada Close Date', rows.length - withClose.length], ['Close Date terakhir', fd(last)]]
-        .map(([l, v]) => `<div class="cs"><span>${l}</span><b>${v}</b></div>`).join('');
-    }
     enableAllDrag();
   }
 
@@ -894,12 +871,11 @@
   // Ambil data dari database. Bila tampilan sedang dikosongkan, baris lama tetap disembunyikan (hanya data baru yang tampil).
   // force=false (auto-refresh): menggambar ulang hanya bila datanya berubah.
   async function reload(force) {
-    const [rows, rw, docs] = await Promise.all([loadData(mod), mod === 'ftq' ? loadRework() : Promise.resolve(null), mod === 'ftq' ? loadRwDocs() : Promise.resolve(null)]);
+    const [rows, rw] = await Promise.all([loadData(mod), mod === 'ftq' ? loadRework() : Promise.resolve(null)]);
     lastLoad = Date.now();
-    if (docs) rwDocs = docs;
-    if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); attachRwDocs(rows, rwDocs); }
+    if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); }
     const shown = cleared ? rows.filter(r => !hidden.has(String(r._id))) : rows;
-    const nsig = shown.length + '|' + shown.map(r => r._id).join(',') + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',') + '|rd' + rwDocs.map(x => x.no).join(',');
+    const nsig = shown.length + '|' + shown.map(r => r._id).join(',') + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',');
     if (!force && nsig === sig) return;
     sig = nsig;
     all = shown;

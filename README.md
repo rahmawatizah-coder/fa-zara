@@ -26,6 +26,3 @@ Di VS Code klik kanan `index.html` → **Open with Live Server**.
 | Other | tidak | ya | tidak |
 
 Pembatasan *input* dijaga di database (RLS). Pembatasan Excel hanya di tampilan.
-
-## SCAR: Close Date
-Jalankan `supabase/20-scar-closedate.sql` sekali di Supabase. Close Date (opsional) ada di form input SCAR, tabel dashboard SCAR, dan kolom terakhir Excel (impor/ekspor).
