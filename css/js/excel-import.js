@@ -50,8 +50,10 @@
     const s = clean(v);
     let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
     if (m) return isoOf(+m[1], +m[2], +m[3]);
-    m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
+    m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})(?:\s.*)?$/);     // 05/11/2026 (boleh diikuti jam)
     if (m) return isoOf(+m[3], +m[2], +m[1]);
+    m = s.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{2})$/);                // 05/11/26
+    if (m) return isoOf(2000 + +m[3], +m[2], +m[1]);
     const MON = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
         const ID = { mei: 'may', agu: 'aug', ags: 'aug', okt: 'oct', des: 'dec' };
     const mi = t => { const k = t.slice(0, 3).toLowerCase(); return MON.indexOf(ID[k] || k); };
@@ -166,6 +168,17 @@
 
   /* ---------- SCAR & Red Tag (format = hasil export: judul kolom = label field di config.js) ----------
      fields: array {k,label,type,req} dari MODULES[mod].fields */
+  // Nama lain judul kolom yang sering dipakai di file Excel (huruf kecil). Dicoba bila judul persis tidak ada.
+  const HEADER_ALIAS = {
+    due: ['close date', 'closed date', 'closing date', 'date close', 'date closed', 'close dt', 'due date', 'tanggal close', 'tgl close', 'tanggal closed', 'tgl closed']
+  };
+  function colIndex(h, f) {
+    const l = low(f.label);
+    if (l in h.idx) return h.idx[l];
+    const al = HEADER_ALIAS[f.k] || [];
+    for (const a of al) if (a in h.idx) return h.idx[a];
+    return -1;
+  }
   function parseGenericSheets(fields, sheetsRows, xl) {
     const out = { rows: [], invalid: [], sheets: [] };
     // Bila modul punya format Excel sendiri (xl), judul kolom diambil dari sana; kolom hitungan ("_...") dilewati.
@@ -186,7 +199,8 @@
         const rec = {};
         let bad = null;
         for (const f of eff) {
-          const raw = low(f.label) in h.idx ? r[h.idx[low(f.label)]] : null;
+          const ci = colIndex(h, f);
+          const raw = ci >= 0 ? r[ci] : null;
           if (f.type === 'date') {
             const d = toISODate(raw);
             rec[f.k] = d || '';
@@ -353,13 +367,22 @@
     (existingRows || []).forEach(e => { const k = ck(e); cnt.set(k, (cnt.get(k) || 0) + 1); });
     let max = 0;
     existingNos.concat(rows.map(r => r.no)).forEach(n => { max = Math.max(max, parseInt(String(n || '').replace(/\D/g, ''), 10) || 0); });
-    const fresh = [], already = [];
+    const fresh = [], already = [], changed = [];
+    // Close Date (kolom due): SCAR yang sudah ada tapi Close Date-nya kosong/berbeda di database diperbarui dari file.
+    // Sel Close Date yang kosong di Excel TIDAK menghapus isi lama.
+    const byNo = new Map();
+    (existingRows || []).forEach(e => { if (e.no && !byNo.has(e.no)) byNo.set(e.no, e); });
     rows.forEach(r => {
-      if (r.no && have.has(r.no)) { already.push(r); return; }
+      if (r.no && have.has(r.no)) {
+        const e = byNo.get(r.no), nv = String(r.due || '').slice(0, 10), ov = e ? String(e.due || '').slice(0, 10) : '';
+        if (e && nv && nv !== ov) changed.push({ row: r, id: e._id, no: r.no, diffs: [{ k: 'due', label: 'Close Date', from: ov, to: nv }], patch: { due: nv } });
+        else already.push(r);
+        return;
+      }
       if (keys && keys.length) { const k = ck(r), c = cnt.get(k) || 0; if (c > 0) { cnt.set(k, c - 1); already.push(r); return; } }
       fresh.push(r.no ? r : Object.assign({}, r, { no: prefix + String(++max).padStart(3, '0') }));
     });
-    return { fresh, already };
+    return { fresh, already, changed };
   }
 
   const API = { parseSheets: parseFtqSheets, parseModule, parseGenericSheets, toISODate, toQty, toShift, titleCase, monthsOf, monthLabel, keyOf, splitNewExisting, splitByNo, splitRedTag, rtDiffText, findHeader, SKIP_SHEET };
@@ -519,13 +542,18 @@
       fresh = split.fresh; changed = split.changed || [];
       const qty = a => a.reduce((s, r) => s + (Number(r.qty) || 0), 0);
       const stat = (v, l) => `<div class="imp-stat"><b>${v}</b><span>${l}</span></div>`;
-      statsEl.style.gridTemplateColumns = mod === 'rt' ? 'repeat(5,1fr)' : '';
+      const hasChg = mod === 'rt' || mod === 'scar';
+      statsEl.style.gridTemplateColumns = hasChg ? 'repeat(5,1fr)' : '';
       statsEl.innerHTML = stat(fmtN(rows.length), 'Baris di Excel') + stat(fmtN(split.already.length), 'Sudah ada, tidak berubah') +
-        (mod === 'rt' ? stat(fmtN(changed.length), 'Data lama berubah') : '') +
+        (hasChg ? stat(fmtN(changed.length), mod === 'scar' ? 'Close Date baru/berubah' : 'Data lama berubah') : '') +
         stat(fmtN(fresh.length), 'Baris baru') + stat(fmtN(qty(fresh)), 'Total qty baru');
+      const chgCols = mod === 'scar'
+        ? [{ k: 'no', l: 'SCAR No.' }, { k: 'date', l: 'Issue Date', t: 'date' }, { k: 'pn', l: 'P/N' }, { k: 'chg', l: 'Perubahan' }]
+        : [{ k: 'no', l: 'Red Tag No.' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'pn', l: 'Part Number' }, { k: 'reason', l: 'Reason' }, { k: 'chg', l: 'Perubahan' }];
+      const chgNote = mod === 'scar' ? '(Close Date akan diisi/diperbarui dari file):' : '(akan diperbarui &amp; tampil di Red Tag Terbaru):';
       previewEl.innerHTML = (fresh.length ? renderTable(cfg, fresh.slice(0, 8)) : '') + (changed.length
-        ? '<div class="imp-sub" style="margin:12px 14px 4px"><b>Data lama yang berubah</b> (akan diperbarui &amp; tampil di Red Tag Terbaru):</div>' +
-          renderTable({ cols: [{ k: 'no', l: 'Red Tag No.' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'pn', l: 'Part Number' }, { k: 'reason', l: 'Reason' }, { k: 'chg', l: 'Perubahan' }] },
+        ? '<div class="imp-sub" style="margin:12px 14px 4px"><b>Data lama yang berubah</b> ' + chgNote + '</div>' +
+          renderTable({ cols: chgCols },
             changed.slice(0, 8).map(c => Object.assign({}, c.row, { no: c.no, chg: rtDiffText(c.diffs).replace('Impor Excel: ', '') }))) : '');
       const todo = fresh.length + changed.length;
       goBtn.textContent = todo ? 'Impor ' + fmtN(fresh.length) + ' baru' + (changed.length ? ' + perbarui ' + fmtN(changed.length) : '') : 'Tidak ada data baru';
@@ -549,7 +577,7 @@
         }
         let updDone = 0;
         if (upd.length) {
-          let withNote = true;
+          let withNote = mod === 'rt';   // kolom "perubahan" hanya ada di Red Tag
           for (let i = 0; i < upd.length; i++) {
             const c = upd[i];
             let { error } = await sb.from(cfg.slug).update(withNote ? Object.assign({}, c.patch, { perubahan: rtDiffText(c.diffs) }) : c.patch).eq('id', c.id);
@@ -576,10 +604,10 @@
       if (done) { try { sessionStorage.setItem('qc_last_import_' + cfg.slug, JSON.stringify({ n: done, at: Date.now() })); } catch (e) { /* abaikan */ } }   // Recent Entries menampilkan seluruh baris hasil impor ini
       if (done) { try { window.dispatchEvent(new Event('qc-imported')); } catch (e) { /* abaikan */ } }
       if (done) { try { document.dispatchEvent(new CustomEvent('qc-data-changed')); } catch (e) { /* abaikan */ } }
-      if (done && typeof onDone === 'function') { try { onDone(); } catch (e) { console.error(e); } }
+      if ((done || doneUpd) && typeof onDone === 'function') { try { onDone(); } catch (e) { console.error(e); } }
       if (failed) { await refresh().catch(() => {}); return; }
       await refresh();
-      setStatus('Selesai: ' + fmtN(done) + ' baris baru diimpor' + (doneUpd ? ', ' + fmtN(doneUpd) + ' data lama diperbarui (tampil di Red Tag Terbaru)' : '') + '.', 'ok');
+      setStatus('Selesai: ' + fmtN(done) + ' baris baru diimpor' + (doneUpd ? ', ' + fmtN(doneUpd) + (mod === 'scar' ? ' Close Date SCAR diperbarui' : ' data lama diperbarui (tampil di Red Tag Terbaru)') : '') + '.', 'ok');
       dashBtn.hidden = !!document.body.dataset.dash;
     }
 
