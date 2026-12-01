@@ -118,21 +118,21 @@ const MODULES = {
       { k: 'root',     label: 'Detail Root Cause',   type: 'text' },
       { k: 'qty',      label: 'Qty Case',            type: 'number', req: 1, def: 1 },
       { k: 'action',   label: 'Action Plan',         type: 'text' },
-      { k: 'status',   label: 'Status',              type: 'select', req: 1, opts: ['Open','Closed with specified reason','Waiting for SQM approval','Closed with countermeasure','Closed','Open without containment','N/A'] },
-      { k: 'supplier', label: 'Supplier',            type: 'text' },
-      { k: 'due',      label: 'Due Date',            type: 'date' }
+      { k: 'status',   label: 'Status',              type: 'select', req: 1, other: 'Other', opts: ['Open','Closed with specified reason','Waiting for SQM approval','Closed with countermeasure','Closed','Open without containment','Permanent Corrective Action','N/A','Other'] },
+      { k: 'due',      label: 'Close Date',          type: 'date' },
+      { k: 'supplier', label: 'Supplier',            type: 'text' }
     ],
     /* Format file Excel (ekspor = impor). Kunci berawalan "_" dihitung otomatis dari Issue Date / urutan baris. */
     xl: [
       ['_no','No.'], ['_month','Month'], ['date','Issue Date'], ['no','SCAR No.'], ['level','SCAR Level'], ['model','Model'],
       ['family','Family'], ['proddate','Production Date'], ['harness','Harness'], ['pn','P/N'], ['event','Event'],
       ['desc','Problem Description'], ['analysis','4M Analysis'], ['root','Detail Root Cause'], ['qty','Qty Case'],
-      ['action','Action Plan'], ['_year','Years'], ['status','Status']
+      ['action','Action Plan'], ['_year','Years'], ['status','Status'], ['due','Close Date']
     ],
     cols: [
       { k: 'no', l: 'SCAR No.' }, { k: 'date', l: 'Issue Date', t: 'date' }, { k: 'level', l: 'SCAR Level', t: 'badge' },
       { k: 'model', l: 'Model' }, { k: 'family', l: 'Family' }, { k: 'pn', l: 'P/N' },
-      { k: 'desc', l: 'Problem Description' }, { k: 'qty', l: 'Qty Case', t: 'num' }, { k: 'status', l: 'Status', t: 'badge' }
+      { k: 'desc', l: 'Problem Description' }, { k: 'qty', l: 'Qty Case', t: 'num' }, { k: 'status', l: 'Status', t: 'badge' }, { k: 'due', l: 'Close Date', t: 'date' }
     ],
     seed: [
       ['SCAR-001','2026-05-06','CBL-1001','Insulation crack','A','Closed'],

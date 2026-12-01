@@ -212,6 +212,8 @@
   /* ---------- RED TAG (format "DAILY RED TAG CHECK") ---------- */
   // Family Red Tag: buang nomor urut di depan nama ('1. Body' -> 'Body', '10. Door FR RH' -> 'Door FR RH')
   const stripNo = v => String(v ?? '').replace(/^\s*\d+\s*[.)\-:]\s*/, '').trim();
+  // Penanda "Close" di file Red Tag (kolom Status / Remarks / Rework Plan). "not close", "belum close", "unclose" tidak dihitung.
+  const isCloseMark = v => { const t = clean(v).toLowerCase(); return /\bclose[d]?\b/.test(t) && !/\b(not|belum|tidak|non|un)[\s-]*close/.test(t); };
   function parseRedTagSheets(sheetsRows) {
     const out = { rows: [], invalid: [], sheets: [] };
     for (const name of Object.keys(sheetsRows)) {
@@ -236,10 +238,14 @@
         const qty = toQty(rawQty);
         if (!qty) { out.invalid.push({ sheet: name, row: i + 1, reason: 'qty tidak valid' }); continue; }
         if (!pn) { out.invalid.push({ sheet: name, row: i + 1, reason: 'Part Number kosong' }); continue; }
+        // Close => Qty Rework terpenuhi (= Qty), kecuali file mengisi Qty Rework sendiri (mis. 75 dari 150 => masih sebagian)
+        const rwFile = toQty(g(r, 'qty rework'));
+        const closed = ['status', 'status red tag', 'close', 'remarks', 'rework plan'].some(k => isCloseMark(g(r, k)));
+        const qtyrework = rwFile > 0 ? rwFile : (closed ? qty : 0);
         out.rows.push({
           date, aptivpn: clean(g(r, 'versigent part number')) || clean(g(r, 'aptiv part number')), pn, harness: clean(g(r, 'harness name')) || clean(g(r, 'description')), project: clean(g(r, 'project')), family: stripNo(clean(g(r, 'family'))),
           qty, reason: reason || '-', remarks: clean(g(r, 'remarks')), reworkplan: clean(g(r, 'rework plan')),
-          qtyrework: Math.max(0, toQty(g(r, 'qty rework')))
+          qtyrework
         });
         count++;
       }

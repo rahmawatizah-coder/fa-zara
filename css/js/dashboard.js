@@ -19,7 +19,7 @@
   let hiddenCount = 0;
   let sig = '';             // "sidik jari" data terakhir, supaya auto-refresh tidak menggambar ulang bila tidak ada perubahan
   let lastLoad = 0;
-  let rwAll = [], rwErr = null;   // catatan rework FTQ (tabel ftq_rework)
+  let rwAll = [], rwErr = null, rwDocs = [];   // catatan rework FTQ (tabel ftq_rework)
 
   // Gaya tambahan: tabel bisa digeser (atas-bawah & kiri-kanan) + dialog Clear Data
   const css = document.createElement('style');
@@ -117,7 +117,10 @@
     .board .b-row{display:grid;gap:16px;margin-bottom:16px}
     .board .b1{grid-template-columns:1.5fr 1.2fr 1.2fr .8fr;grid-template-rows:400px}.board .b2{grid-template-columns:1fr 1.25fr 1fr 1fr}
     .board .chart{padding:16px 18px;min-height:0;min-width:0}.board .chart h4{text-align:center;margin-bottom:10px}
-    .board .gbox{height:328px}.board .b2 .gbox{height:250px}
+    .board .b3{grid-template-columns:1.6fr 1fr}.board .b3 .chart{min-height:0}
+    .board .gbox{height:328px}.board .b2 .gbox{height:250px}.board .b3 .gbox{height:250px}
+    .cs-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.cs{background:#F8FAFC;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
+    .cs b{display:block;font-size:22px;line-height:1.2}.cs span{font-size:12px;color:var(--muted)}.cs.ok{background:#F3FBF5;border-color:#bfe8c8}.cs.wide{grid-column:1/-1}.cs.wide b{font-size:15px;font-weight:600}.cs.click{cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%;transition:border-color .15s,box-shadow .15s}.cs.click:hover,.cs.click:focus-visible{border-color:var(--accent);box-shadow:0 2px 8px rgba(17,24,39,.10);outline:none}.cs .cy{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.cs .cy .chip b{display:inline;font-size:inherit;font-weight:800}
     .board .pie-wrap .gbox{height:328px}.board .pie-wrap .pie-legend{max-height:328px}.board .pie-wrap.col .gbox{height:170px}
     .b-slicers{display:flex;flex-direction:column;gap:10px;height:400px;min-height:0}
     .slicer{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
@@ -128,8 +131,8 @@
     .chip{all:unset;box-sizing:border-box;cursor:pointer;text-align:center;font-size:13px;padding:6px 10px;border-radius:6px;background:#EAF5FD;border:1px solid #BFE0F5;color:#1F6C99}
     .chip.on{background:#5BB8F0;color:#0B3550;font-weight:700;border-color:#5BB8F0}
     .xscroll{overflow-x:auto;overflow-y:hidden;cursor:grab}
-    @media(max-width:1200px){.board .b1,.board .b2{grid-template-columns:1fr 1fr}}
-    @media(max-width:700px){.board .b1,.board .b2{grid-template-columns:1fr}}`;
+    @media(max-width:1200px){.board .b1,.board .b2,.board .b3{grid-template-columns:1fr 1fr}}
+    @media(max-width:700px){.board .b1,.board .b2,.board .b3{grid-template-columns:1fr}}`;
   document.head.appendChild(css);
 
   // Validasi role Engineering ke Supabase (bukan hanya menyembunyikan tombol):
@@ -413,6 +416,10 @@
         <div class="chart"><h4>Total Scar by 4M Analysis</h4><div class="pie-wrap col"><div class="gbox"><canvas id="b-4m"></canvas></div><div class="pie-legend dscroll" id="b-4m-lg"></div></div></div>
         <div class="chart"><h4>Total Scar by Years</h4><div class="gbox"><canvas id="b-years"></canvas></div></div>
       </div>
+      <div class="b-row b3">
+        <div class="chart"><h4>Total Scar by Close Date</h4><div class="gbox"><canvas id="b-close"></canvas></div></div>
+        <div class="chart"><h4>Ringkasan Close Date <small style="text-transform:none;letter-spacing:0;color:var(--muted);font-weight:400">· klik untuk detail</small></h4><div class="cs-grid" id="b-closesum"></div></div>
+      </div>
     </div>`;
     const top3HTML = (!cfg.top3 || board) ? '' : top3Cards(rows);
 
@@ -655,14 +662,15 @@
       const cur = all.find(r => String(r._id) === String(id)) || row;
       const list = rwAll.filter(x => String(x.ftq_id) === String(id));
       const q = Number(cur.qty) || 0, done = list.reduce((a, x) => a + (Number(x.qty) || 0), 0), sisa = Math.max(0, q - done);
-      const status = done >= q ? 'Selesai' : done > 0 ? 'Sebagian' : 'Belum rework';
+      const docs = cur._rwdocs || [];
+      const status = done >= q ? 'Selesai' : done > 0 ? 'Sebagian' : docs.length ? 'Sudah dirework (dokumen)' : 'Belum rework';
       const names = [...new Set(rwAll.map(x => x.nama).filter(Boolean))];
       const info = [['Tanggal defect', cur.date], ['Model', cur.model], ['Family', cur.family], ['P/N', cur.pn], ['Problem', cur.problem], ['Deskripsi', cur.desc], ['Area', cur.area], ['Position', cur.posisi], ['No. Serial', cur.serial]]
         .filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => `<div><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join('');
       const rwRows = list.map(x => `<tr><td class="mono">${esc(x.date)}</td><td class="mono">${esc(x.qty)}</td><td>${esc(x.nama)}</td><td>${esc(x.catatan || '')}</td>${canDelete() ? `<td><button type="button" class="btn danger" style="padding:4px 10px" data-rwdel="${esc(x.id)}">Hapus</button></td>` : ''}</tr>`).join('');
       ov.innerHTML = `<div class="rw-box" role="dialog" aria-modal="true">
         <div style="display:flex;align-items:center;gap:12px"><h3 style="font-size:20px;margin:0">Rework Defect: ${esc(cur.problem)}</h3>
-          <span class="rw-btn ${done >= q ? 'rw-done' : done > 0 ? 'rw-part' : 'rw-none'}" style="margin-left:6px">${status}</span>
+          <span class="rw-btn ${done >= q || (!done && docs.length) ? 'rw-done' : done > 0 ? 'rw-part' : 'rw-none'}" style="margin-left:6px">${status}</span>
           <button type="button" class="btn" data-rw-x style="margin-left:auto">Tutup ✕</button></div>
         <div class="rw-info">${info}<div><span>Qty defect</span><b>${q} pcs</b></div></div>
         <div style="font-size:13px"><b>${done}</b> dari <b>${q}</b> pcs sudah di-rework · sisa <b>${sisa}</b> pcs</div>
@@ -671,6 +679,10 @@
         <div class="rw-sec"><h4>Riwayat rework (${list.length})</h4>
           <div class="tbl-scroll" style="max-height:240px;overflow:auto"><table><thead><tr><th>Tanggal Rework</th><th>Qty</th><th>Rework oleh</th><th>Catatan</th>${canDelete() ? '<th>Aksi</th>' : ''}</tr></thead>
           <tbody>${rwRows || `<tr><td colspan="5" class="empty" style="text-align:center;padding:18px">Belum ada rework untuk defect ini.</td></tr>`}</tbody></table></div></div>
+        <div class="rw-sec"><h4>Dokumen rework dari file upload (${docs.length})</h4>
+          <div class="tbl-scroll" style="max-height:200px;overflow:auto"><table><thead><tr><th>No. Doc</th><th>Date</th><th>Content Rework</th><th>Project</th><th>Family</th></tr></thead>
+          <tbody>${docs.map(d => `<tr><td class="mono">${esc(d.no)}</td><td class="mono">${esc(d.date)}</td><td>${esc(d.content)}</td><td>${esc(d.project)}</td><td>${esc(d.family)}</td></tr>`).join('') || `<tr><td colspan="5" class="empty" style="text-align:center;padding:14px">Tidak ada dokumen rework yang cocok (Project, Family, Content).</td></tr>`}</tbody></table></div>
+          <div style="font-size:12px;color:var(--muted);margin-top:6px">Dicocokkan dari Project = Model, Family, dan Content tanpa serial.</div></div>
         ${canAdd ? (sisa > 0 ? `<div class="rw-sec"><h4>Tambah rework</h4>
           <div class="rw-form">
             <label>Tanggal rework<input type="date" id="rw-date" value="${today()}"></label>
@@ -715,14 +727,33 @@
   async function syncRework() {
     const rw = await loadRework();
     rwAll = rw.rows; rwErr = rw.error;
-    attachRework(all, rwAll);
+    attachRework(all, rwAll); attachRwDocs(all, rwDocs);
     sig = '';
     render();
   }
   if (mod === 'ftq') document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('button[data-rw]');
-    if (b) openRework(b.dataset.rw);
+    if (b) { const row = (typeof all !== 'undefined' ? all : []).find(r => String(r._id) === String(b.dataset.rw)); if (!row || isMissingDefect(row)) openRework(b.dataset.rw); }
   });
+
+  /* Popup detail Ringkasan Close Date (SCAR) */
+  function showCloseDetail(d) {
+    const ov = document.createElement('div');
+    ov.className = 'cd-overlay';
+    ov.innerHTML = `<div class="dt-box" role="dialog" aria-modal="true">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px"><h3 style="font-size:20px;margin:0">${esc(d.t)}</h3>
+        <button type="button" class="btn" data-dt="x" style="margin-left:auto">Tutup ✕</button></div>
+      <div style="color:var(--muted);font-size:13px;margin-bottom:14px"><b>${d.list.length}</b> SCAR${d.n ? ' · ' + esc(d.n) : ''}</div>
+      ${d.list.length ? renderTable({ cols: d.cols }, d.list) : '<div class="empty" style="padding:24px;text-align:center">Tidak ada data.</div>'}</div>`;
+    const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
+    ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
+    ov.querySelector('[data-dt="x"]').addEventListener('click', close);
+    document.body.appendChild(ov);
+    ov.querySelectorAll('.tbl-scroll').forEach(e => { e.classList.add('dt-tbl'); e.style.maxHeight = '62vh'; });
+    enableAllDrag(ov);
+  }
 
   /* ---------- Board SCAR (sesuai tampilan Power BI) ---------- */
   function drawBoard(rows) {
@@ -771,6 +802,54 @@
     $('#b-4m-lg').innerHTML = legendHTML(m4.map(e => e[0]), m4.map(e => e[1]));
     // 7) Years (kolom merah)
     mk('b-years', 'bar', count(r => r.date.slice(0, 4)).sort((a, b) => a[0].localeCompare(b[0])), { backgroundColor: '#FF8A80', maxBarThickness: 44 }, { scales: barScales });
+    // 8) Close Date: jumlah SCAR per bulan penutupan (kolom due = Close Date); yang belum punya Close Date tidak ikut grafik, dihitung di ringkasan
+    const closed = rows.filter(r => r.due);
+    const cm = new Map(); closed.forEach(r => { const k = String(r.due).slice(0, 7); cm.set(k, (cm.get(k) || 0) + 1); });
+    const closeEntries = [...cm.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => [MONTHS[+k.slice(5, 7) - 1].slice(0, 3) + ' ' + k.slice(0, 4), n]);
+    const cEl = $('#b-close');
+    if (closeEntries.length) mk('b-close', 'bar', closeEntries, { backgroundColor: '#81C995', maxBarThickness: 40 }, { scales: barScales });
+    else if (cEl) cEl.parentElement.innerHTML = '<div class="empty">Belum ada data Close Date.</div>';
+    // Ringkasan Close Date (tiap kotak bisa diklik -> daftar SCAR di baliknya)
+    const sum = $('#b-closesum');
+    if (sum) {
+      const dayMs = 86400000, toT = v => { const t = Date.parse(String(v).slice(0, 10) + 'T00:00:00Z'); return isNaN(t) ? null : t; };
+      const lead = r => { const a = toT(r.date), b = toT(r.due); return a != null && b != null && b >= a ? (b - a) / dayMs : null; };
+      const nowT = toT(new Date().toISOString().slice(0, 10));
+      const leads = closed.map(r => ({ r, d: lead(r) })).filter(x => x.d != null);
+      const avg = leads.length ? leads.reduce((x, y) => x + y.d, 0) / leads.length : null;
+      const maxD = leads.length ? Math.max.apply(null, leads.map(x => x.d)) : null;
+      const ds = closed.map(r => String(r.due).slice(0, 10)).sort();
+      const first = ds[0], last = ds[ds.length - 1];
+      const fmtD = v => v ? new Date(v + 'T00:00:00').toLocaleDateString('id-ID', { day: '2-digit', month: 'short', year: 'numeric' }) : '-';
+      const yc = new Map(); closed.forEach(r => { const y = String(r.due).slice(0, 4); yc.set(y, (yc.get(y) || 0) + 1); });
+      const years = [...yc.entries()].sort((a, b) => a[0].localeCompare(b[0]));
+      const pct = rows.length ? Math.round(closed.length * 100 / rows.length) : 0;
+      const tile = (key, cls, big, label) => `<button type="button" class="cs click ${cls}" data-cs="${key}"><b>${big}</b><span>${label}</span></button>`;
+      sum.innerHTML = tile('closed', 'ok', closed.length, 'SCAR sudah ada Close Date (' + pct + '%)') +
+        tile('open', '', rows.length - closed.length, 'Belum ada Close Date') +
+        tile('first', '', fmtD(first), 'Close Date paling awal') +
+        tile('last', '', fmtD(last), 'Close Date terbaru') +
+        tile('avg', '', avg == null ? '-' : (Math.round(avg * 10) / 10).toLocaleString('id-ID') + ' hari', 'Rata-rata Issue Date → Close Date') +
+        tile('max', '', maxD == null ? '-' : maxD + ' hari', 'Penyelesaian terlama') +
+        `<div class="cs wide"><span>Close per tahun (klik tahun untuk detail)</span><div class="cy">${years.map(([y, n]) => `<button type="button" class="chip" data-cs="y:${y}">${y}: <b>${n}</b></button>`).join('') || '<b>-</b>'}</div></div>`;
+
+      const withLead = r => Object.assign({}, r, { lt: lead(r) == null ? '' : lead(r) });
+      const byDueDesc = (a, b) => String(b.due).localeCompare(String(a.due)) || String(b.no).localeCompare(String(a.no));
+      const colsClosed = [{ k: 'no', l: 'SCAR No.' }, { k: 'date', l: 'Issue Date', t: 'date' }, { k: 'due', l: 'Close Date', t: 'date' }, { k: 'lt', l: 'Lama (hari)', t: 'num' },
+        { k: 'level', l: 'Level', t: 'badge' }, { k: 'model', l: 'Model' }, { k: 'family', l: 'Family' }, { k: 'status', l: 'Status', t: 'badge' }, { k: 'pn', l: 'P/N' }, { k: 'desc', l: 'Problem Description' }];
+      const colsOpen = colsClosed.filter(c => c.k !== 'due').map(c => c.k === 'lt' ? { k: 'lt', l: 'Umur sejak Issue (hari)', t: 'num' } : c);
+      const detail = key => {
+        if (key === 'closed') return { t: 'SCAR sudah ada Close Date', n: 'Urut Close Date terbaru.', list: closed.slice().sort(byDueDesc).map(withLead), cols: colsClosed };
+        if (key === 'open') return { t: 'SCAR belum ada Close Date', n: 'Umur = hari sejak Issue Date sampai hari ini. Urut paling lama dulu.',
+          list: rows.filter(r => !r.due).map(r => Object.assign({}, r, { lt: nowT != null && toT(r.date) != null ? Math.max(0, Math.round((nowT - toT(r.date)) / dayMs)) : '' })).sort((a, b) => (Number(b.lt) || 0) - (Number(a.lt) || 0)), cols: colsOpen };
+        if (key === 'first' || key === 'last') { const d = key === 'first' ? first : last; return { t: 'Close Date ' + (key === 'first' ? 'paling awal' : 'terbaru') + ' — ' + fmtD(d), n: '', list: closed.filter(r => String(r.due).slice(0, 10) === d).map(withLead), cols: colsClosed }; }
+        if (key === 'avg') return { t: 'Lama penyelesaian per SCAR', n: 'Rata-rata ' + (avg == null ? '-' : (Math.round(avg * 10) / 10).toLocaleString('id-ID') + ' hari') + ' dari ' + leads.length + ' SCAR (Issue Date → Close Date). Urut terlama dulu.', list: leads.slice().sort((a, b) => b.d - a.d).map(x => withLead(x.r)), cols: colsClosed };
+        if (key === 'max') return { t: 'Penyelesaian terlama — ' + maxD + ' hari', n: '', list: leads.filter(x => x.d === maxD).map(x => withLead(x.r)), cols: colsClosed };
+        if (key.slice(0, 2) === 'y:') { const y = key.slice(2); return { t: 'Close Date tahun ' + y, n: 'Urut Close Date terbaru.', list: closed.filter(r => String(r.due).slice(0, 4) === y).sort(byDueDesc).map(withLead), cols: colsClosed }; }
+        return null;
+      };
+      sum.onclick = e => { const el = e.target.closest('[data-cs]'); if (!el || !sum.contains(el)) return; const d = detail(el.dataset.cs); if (d) showCloseDetail(d); };
+    }
     enableAllDrag();
   }
 
@@ -871,11 +950,12 @@
   // Ambil data dari database. Bila tampilan sedang dikosongkan, baris lama tetap disembunyikan (hanya data baru yang tampil).
   // force=false (auto-refresh): menggambar ulang hanya bila datanya berubah.
   async function reload(force) {
-    const [rows, rw] = await Promise.all([loadData(mod), mod === 'ftq' ? loadRework() : Promise.resolve(null)]);
+    const [rows, rw, docs] = await Promise.all([loadData(mod), mod === 'ftq' ? loadRework() : Promise.resolve(null), mod === 'ftq' ? loadRwDocs() : Promise.resolve(null)]);
     lastLoad = Date.now();
-    if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); }
+    if (docs) rwDocs = docs;
+    if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); attachRwDocs(rows, rwDocs); }
     const shown = cleared ? rows.filter(r => !hidden.has(String(r._id))) : rows;
-    const nsig = shown.length + '|' + shown.map(r => r._id).join(',') + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',');
+    const nsig = shown.length + '|' + shown.map(r => r._id).join(',') + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',') + '|rd' + rwDocs.map(x => x.no).join(',');
     if (!force && nsig === sig) return;
     sig = nsig;
     all = shown;

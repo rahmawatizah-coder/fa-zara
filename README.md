@@ -26,3 +26,6 @@ Di VS Code klik kanan `index.html` → **Open with Live Server**.
 | Other | tidak | ya | tidak |
 
 Pembatasan *input* dijaga di database (RLS). Pembatasan Excel hanya di tampilan.
+
+## SCAR: Close Date
+Close Date = kolom `due` yang sudah ada di tabel `scar` (sebelumnya berlabel Due Date). Tidak perlu SQL baru. Tampil di form input, tabel dashboard SCAR, dan kolom terakhir Excel.
