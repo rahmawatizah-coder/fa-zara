@@ -92,6 +92,10 @@
     .f-dates{grid-column:1/-1;display:flex;gap:16px;align-items:end;flex-wrap:wrap;border-top:1px dashed var(--line);padding-top:14px}
     .f-dates>div:not(.f-quick){min-width:190px}.f-quick{display:flex;gap:8px;flex-wrap:wrap}
     /* Red Tag: terbaru per hari + status rework */
+    tr.row-new td{background:#E8F6EC}tr.row-new:hover td{background:#DDF1E3}
+    tr.row-new td:first-child{box-shadow:inset 4px 0 0 #2E9E55}
+    .new-note{display:inline-flex;align-items:center;gap:6px;font-size:12.5px;color:#1F7A40;background:#E8F6EC;border:1px solid #BFE3CB;border-radius:20px;padding:4px 12px;margin:0 0 12px}
+    .new-note i{width:10px;height:10px;border-radius:3px;background:#2E9E55;display:inline-block}
     .rt-sec{margin-bottom:24px}
     .rt-bar{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
     .rt-bar select.inp{width:auto;min-width:250px}
@@ -304,19 +308,19 @@
     // Hanya data lama yang DIEDIT (Remarks / Qty). Data baru masuk (impor Excel atau input manual) tidak ikut: waktu edit harus lebih baru dari waktu masuk.
     const recent = rows.filter(r => {
       const t = r._ru ? new Date(r._ru).getTime() : NaN, c = r._ca ? new Date(r._ca).getTime() : NaN;
-      return !isNaN(t) && now - t <= RT_RECENT_MS && (isNaN(c) || t - c > 5000);
+      return r._new || (!isNaN(t) && now - t <= RT_RECENT_MS && (isNaN(c) || t - c > 5000));    // baris "new" selalu ikut (hijau)
     });
-    const byRemarks = recent.sort((a, b) => (b._ru || '').localeCompare(a._ru || '') || (Number(b._id) || 0) - (Number(a._id) || 0));
+    const byRemarks = recent.sort((a, b) => (b._new ? 1 : 0) - (a._new ? 1 : 0) || (b._ru || b._ca || '').localeCompare(a._ru || a._ca || '') || (Number(b._id) || 0) - (Number(a._id) || 0));
     const fmtDT = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':') : '-'; };
-    const latestRows = byRemarks.map(r => ({ ...r, _st: rtStatus(r), ru: fmtDT(r._ru) }));
+    const latestRows = byRemarks.map(r => ({ ...r, _st: rtStatus(r), ru: fmtDT(r._ru) }));   // _new ikut tersalin
     const dayCols = [
       { k: 'no', l: 'Red Tag No.' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'aptivpn', l: 'Versigent Part Number' }, { k: 'pn', l: 'Part Number' }, { k: 'harness', l: 'Harness Name' }, { k: 'project', l: 'Project' },
       { k: 'family', l: 'Family' }, { k: 'qty', l: 'Qty (Pcs)', t: 'num' }, { k: 'reason', l: 'Reason' }, { k: 'remarks', l: 'Remarks' }, { k: 'perubahan', l: 'Perubahan' }, { k: 'ru', l: 'Diperbarui' },
       { k: 'reworkplan', l: 'Rework Plan' }, { k: 'qtyrework', l: 'Qty Rework', t: 'num' }, { k: '_st', l: 'Status', t: 'badge' }
     ];
     const latest = `<div class="tbl-card rt-sec"><div class="head">Red Tag Terbaru
-        <small>${latestRows.length} tag · Qty ${sum(latestRows, 'qty')} pcs · Qty Rework ${sum(latestRows, 'qtyrework')} pcs · data lama yang berubah (Remarks / Qty / Qty Rework / Rework Plan), lewat edit atau upload Excel, dalam 2 hari terakhir (paling atas = terbaru), lalu hilang otomatis; baris baru tidak masuk</small></div>
-      ${latestRows.length ? tblScroll(renderTable({ cols: dayCols }, latestRows)) : '<div class="empty" style="padding:26px 22px">Tidak ada perubahan data lama dalam 2 hari terakhir.</div>'}</div>`;
+        <small>${latestRows.length} tag · Qty ${sum(latestRows, 'qty')} pcs · Qty Rework ${sum(latestRows, 'qtyrework')} pcs · data baru (Remarks diawali "new", warna hijau) + data lama yang berubah (Remarks / Qty / Qty Rework / Rework Plan) dalam 2 hari terakhir, lalu hilang otomatis</small></div>
+      ${latestRows.length ? tblScroll(renderTable({ cols: dayCols }, latestRows)) : '<div class="empty" style="padding:26px 22px">Tidak ada data baru atau perubahan data lama dalam 2 hari terakhir.</div>'}</div>`;
 
     // --- 2) Status Red Tag yang sudah di-rework (Close / Rework) ---
     const grp = { Close: [], Rework: [], Open: [] };
@@ -333,7 +337,7 @@
         <div class="sub2"><span>Qty Close <b>0</b></span><span>Qty Rework <b>0</b></span></div><div class="go">Klik untuk detail ›</div></button></div>`;
     const stRows = newestFirst(grp.Close.concat(grp.Rework)).map(r => {
       const status = rtStatus(r);
-      return { no: r.no, date: r.date, pn: r.pn, project: r.project, family: r.family, qty: rtQ(r),
+      return { _new: r._new, no: r.no, date: r.date, pn: r.pn, project: r.project, family: r.family, qty: rtQ(r),
         qclose: status === 'Close' ? rtQ(r) : 0, qrework: status === 'Rework' ? rtW(r) : 0, sisa: Math.max(0, rtQ(r) - rtW(r)), status };
     });
     const stCols = [
@@ -371,6 +375,26 @@
           cfg.filters.every(f => !st[f.k] || r[f.k] === st[f.k]));
 
     decorate(rows);
+    // Tandai data dari upload/input TERBARU (waktu masuk = created_at; satu gelombang = 10 menit terakhir). Hijau di tabel.
+    let newCount = 0;
+    if (mod === 'rt') {
+      // Red Tag: data baru = Remarks di Excel diberi warna biru & diawali kata "new" (mis. "new (Menunggu Kedatangan Material)")
+      // ...dan hanya dari file TERAKHIR yang diupload. Baris "new" bisa baris baru ATAU data lama yang Remarks-nya diperbarui file itu,
+      // jadi dipakai waktu terakhir baris disentuh upload = yang terbaru dari (Remarks diubah, data masuk); satu upload = 10 menit dari yang paling baru.
+      const tt = v => (v ? new Date(v).getTime() : NaN);
+      const tl = r => { const a = tt(r._ru), b = tt(r._ca); return isNaN(a) ? b : isNaN(b) ? a : Math.max(a, b); };
+      const tsr = all.map(tl).filter(t => !isNaN(t)), mxc = tsr.length ? Math.max(...tsr) : NaN;
+      const spread = !isNaN(mxc) && tsr.some(t => mxc - t > 10 * 60 * 1000);
+      const mxd = all.reduce((m, r) => (r.date > m ? r.date : m), '');
+      const inLast = r => spread ? (!isNaN(tl(r)) && mxc - tl(r) <= 10 * 60 * 1000) : r.date === mxd;
+      all.forEach(r => { r._new = /^\s*new\b/i.test(r.remarks || '') && inLast(r); });
+      newCount = rows.filter(r => r._new).length;
+    } else { const ts = all.map(r => (r._ca ? new Date(r._ca).getTime() : NaN)).filter(t => !isNaN(t));
+      const mx = ts.length ? Math.max(...ts) : NaN;
+      if (!isNaN(mx) && ts.some(t => mx - t > 10 * 60 * 1000)) {          // bila semua baris masuk bersamaan, tidak ada yang 'terbaru'
+        all.forEach(r => { const t = r._ca ? new Date(r._ca).getTime() : NaN; r._new = !isNaN(t) && mx - t <= 10 * 60 * 1000; });
+        newCount = rows.filter(r => r._new).length;
+      } else all.forEach(r => { r._new = false; }); }
     const kpis = board ? [] : cfg.kpis(rows);
 
     const charts = cfg.charts.map((c, ci) => {
@@ -429,6 +453,7 @@
         <div class="btnrow${user.role === 'input' || board ? ' wide' : ''}"><button class="btn" id="f-reset">Reset Filter</button><button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button>' : ''}</div>
       </div>
       ${cleared ? `<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis; klik ⟳ Refresh → "Kembalikan semua data" untuk menampilkan semuanya.</div>` : ''}
+      ${newCount ? `<div class="new-note"><i></i>Baris hijau = data baru (${mod === 'rt' ? 'Remarks &quot;new&quot; dari file terakhir diupload' : 'upload/input terbaru'}) · ${newCount} baris</div>` : ''}
       ${board ? boardHTML : `<div class="kpis">${kpis.map(k => `<div class="kpi"><div class="v">${k.v}</div><div class="l">${k.l}</div></div>`).join('')}</div>
       ${mod === 'rt' ? rtHTML(rows) : ''}
       ${top3HTML}

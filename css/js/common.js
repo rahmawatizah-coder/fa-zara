@@ -269,7 +269,7 @@ function renderTable(cfg, rows, opts) {
   const cols = cfg.cols.filter(c => c.t !== 'rw' || rows.some(r => r._rwq !== undefined));   // kolom Rework hanya bila datanya dimuat
   const th = (sel ? '<th style="width:36px"><input type="checkbox" data-sel-all title="Pilih semua baris yang tampil"></th>' : '') +
     cols.map(c => `<th>${c.l}</th>`).join('') + (del || edt ? '<th>Aksi</th>' : '');
-  const body = rows.map(r => '<tr>' + (sel ? `<td><input type="checkbox" data-sel="${esc(r._id)}"></td>` : '') + cols.map(c => {
+  const body = rows.map(r => (r._new ? '<tr class="row-new" title="Data dari upload terbaru">' : '<tr>') + (sel ? `<td><input type="checkbox" data-sel="${esc(r._id)}"></td>` : '') + cols.map(c => {
     const v = r[c.k];
     if (c.t === 'rw') {
       if (!isMissingDefect(r)) return '<td class="mono" title="Rework hanya disambungkan untuk Missing Component; sumber lain dari file Rework yang diupload">–</td>';
