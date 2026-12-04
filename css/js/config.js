@@ -106,6 +106,7 @@ const MODULES = {
     fields: [
       { k: 'no',       label: 'SCAR No.',            type: 'text',   req: 1, def: 'auto' },
       { k: 'date',     label: 'Issue Date',          type: 'date',   req: 1, def: 'today' },
+      { k: 'plant',    label: 'Plant',               type: 'text' },
       { k: 'level',    label: 'SCAR Level',          type: 'select', req: 1, opts: ['A','B','C','I'] },
       { k: 'model',    label: 'Model',               type: 'select', req: 1, opts: ['VF5','VF6','VF7','VF8','VF9','Minivan','VF5 NP','VF6 RHD','VF7 RHD','VF8 NP','VF9 NP','VF WILD','BRP'] },
       { k: 'family',   label: 'Family',              type: 'select', req: 1, other: 'Other', opts: ['Engine','Body','Small','IP','Other'] },
@@ -124,13 +125,13 @@ const MODULES = {
     ],
     /* Format file Excel (ekspor = impor). Kunci berawalan "_" dihitung otomatis dari Issue Date / urutan baris. */
     xl: [
-      ['_no','No.'], ['_month','Month'], ['date','Issue Date'], ['no','SCAR No.'], ['level','SCAR Level'], ['model','Model'],
+      ['_no','No.'], ['_month','Month'], ['plant','Plant'], ['date','Issue Date'], ['no','SCAR No.'], ['level','SCAR Level'], ['model','Model'],
       ['family','Family'], ['proddate','Production Date'], ['harness','Harness'], ['pn','P/N'], ['event','Event'],
       ['desc','Problem Description'], ['analysis','4M Analysis'], ['root','Detail Root Cause'], ['qty','Qty Case'],
       ['action','Action Plan'], ['_year','Years'], ['status','Status'], ['due','Close Date']
     ],
     cols: [
-      { k: 'no', l: 'SCAR No.' }, { k: 'date', l: 'Issue Date', t: 'date' }, { k: 'level', l: 'SCAR Level', t: 'badge' },
+      { k: 'no', l: 'SCAR No.' }, { k: 'date', l: 'Issue Date', t: 'date' }, { k: 'plant', l: 'Plant' }, { k: 'level', l: 'SCAR Level', t: 'badge' },
       { k: 'model', l: 'Model' }, { k: 'family', l: 'Family' }, { k: 'pn', l: 'P/N' },
       { k: 'desc', l: 'Problem Description' }, { k: 'qty', l: 'Qty Case', t: 'num' }, { k: 'status', l: 'Status', t: 'badge' }, { k: 'due', l: 'Close Date', t: 'date' }
     ],

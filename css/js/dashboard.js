@@ -103,6 +103,7 @@
     .f-dates{grid-column:1/-1;display:flex;gap:16px;align-items:end;flex-wrap:wrap;border-top:1px dashed var(--line);padding-top:14px}
     .f-dates>div:not(.f-quick){min-width:190px}.f-quick{display:flex;gap:8px;flex-wrap:wrap}
     /* Red Tag: terbaru per hari + status rework */
+    .kpi.click{cursor:pointer;transition:box-shadow .15s,transform .15s}.kpi.click:hover{box-shadow:0 4px 14px rgba(205,121,37,.25);transform:translateY(-1px)}
     tr.row-upd td{background:#E6F1FC}tr.row-upd:hover td{background:#D8E9FA}tr.row-upd td:first-child{box-shadow:inset 4px 0 0 #2F7FD6}
     .new-note.upd-note{background:#E6F1FC;border-color:#BCD8F5;color:#1F5FA8}.new-note.upd-note i{background:#2F7FD6}
     tr.row-new td{background:#E8F6EC}tr.row-new:hover td{background:#DDF1E3}
@@ -275,6 +276,7 @@
        Close  = Qty Rework >= Qty            -> seluruh qty selesai (Qty Close = Qty)
        Rework = 0 < Qty Rework < Qty         -> sebagian sudah di-rework (Qty Rework = Qty Rework input, sisanya belum)
        Open   = Qty Rework = 0               -> belum di-rework */
+  let rtLatest = [];   // isi tabel Red Tag Terbaru terakhir (dipakai export Excel)
   let rtDay = '';   // filter hari update di daftar Close & Rework ('' = semua)
   const rtQ = r => Number(r.qty) || 0, rtW = r => Number(r.qtyrework) || 0;
   const rtStatus = r => (rtW(r) <= 0 ? 'Open' : rtW(r) >= rtQ(r) ? 'Close' : 'Rework');
@@ -282,7 +284,7 @@
   const fmtDate = d => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(d || ''); return m ? m[3] + ' ' + MONTHS[+m[2] - 1].slice(0, 3) + ' ' + m[1] : (d || '-'); };
   const tblScroll = h => h.replace('class="tbl-scroll"', 'class="tbl-scroll dscroll"');
 
-  function showRtDetail(rows, focus, evs) {
+  function showRtDetail(rows, focus, evs, title, skip) {
     const grp = { Open: [], Rework: [], Close: [] };
     rows.forEach(r => grp[rtStatus(r)].push(r));
     // Rework yang terjadi pada rentang filter (dari riwayat update): mis. hari ini +82 pcs
@@ -296,7 +298,7 @@
     const cols = [{ k: 'no', l: 'Red Tag No.' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'upd', l: 'Tgl Update', t: 'date' }, { k: 'pn', l: 'Part Number' }, { k: 'project', l: 'Project' }, { k: 'family', l: 'Family' },
       { k: 'reason', l: 'Reason' }, { k: 'qty', l: 'Qty Red Tag', t: 'num' }, { k: 'qrw', l: 'Qty Rework', t: 'num' }, { k: 'drw', l: 'Rework di Filter', t: 'num' }, { k: 'sisa', l: 'Sisa', t: 'num' }, { k: 'stt', l: 'Status', t: 'badge' }];
     const sec = key => {
-      const list = grp[key].slice().sort((a, b) => (jk(b._ru) || b.date || '').localeCompare(jk(a._ru) || a.date || '') || (Number(b._id) || 0) - (Number(a._id) || 0)).map(r => ({ _new: key !== 'New' && r._new, _upd: r._upd, _updAt: r._updAt,
+      const list = grp[key].slice().sort((a, b) => (jk(b._ru) || b.date || '').localeCompare(jk(a._ru) || a.date || '') || (Number(b._id) || 0) - (Number(a._id) || 0)).map(r => ({ _new: r._new, _upd: r._upd, _updAt: r._updAt,
         no: r.no, date: r.date, upd: fmtDate(jk(r._ru) || r.date), pn: r.pn, project: r.project, family: r.family, reason: r.reason,
         qty: rtQ(r), qrw: Math.min(rtW(r), rtQ(r)), drw: (dRw[String(r._id)] > 0 ? '+' : '') + (dRw[String(r._id)] || 0), sisa: Math.max(0, rtQ(r) - rtW(r)), stt: rtStatus(r) }));
       return `<div class="rt-dsec${key === focus ? ' hl' : ''}" data-sec="${key}"><div class="head">${meta[key].t}<small>${list.length} red tag · ${sum(list, 'qty')} pcs · rework ${sum(list, 'qrw')} pcs · sisa ${sum(list, 'sisa')} pcs · ${meta[key].note}</small></div>${tblScroll(renderTable({ cols }, list))}</div>`;
@@ -304,9 +306,9 @@
     const ov = document.createElement('div');
     ov.className = 'cd-overlay';
     ov.innerHTML = `<div class="dt-box" role="dialog" aria-modal="true">
-      <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px"><h3 style="font-size:22px;margin:0">Detail Status Red Tag</h3>
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:16px"><h3 style="font-size:22px;margin:0">${title || 'Detail Status Red Tag'}</h3>
         <button type="button" class="btn" data-dt="x" style="margin-left:auto">Tutup ✕</button></div>
-      ${['Close', 'Rework', 'Open'].map(sec).join('')}</div>`;
+      ${['Close', 'Rework', 'Open'].filter(k => !(skip || []).includes(k)).map(sec).join('')}</div>`;
     const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
     const onKey = e => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
@@ -318,73 +320,67 @@
     const hl = ov.querySelector('.rt-dsec.hl'); if (hl) hl.scrollIntoView({ block: 'start' });
   }
 
-  function exportRtCustom(title, rows, fields) {
-    const headers = fields.map(f => f[1]);
-    const aoa = [[title], ['EXPORT DATE : ' + new Date().toLocaleDateString('id-ID')], headers]
-      .concat(rows.map(r => fields.map(f => r[f[0]] ?? '')));
-    const safe = title.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
+  /* ---------- EXPORT EXCEL RED TAG (pilihan isi) ---------- */
+  function rtDownload(fname, sheets) {
     if (window.XLSX) {
-      const ws = XLSX.utils.aoa_to_sheet(aoa);
-      ws['!merges'] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: Math.max(0, headers.length - 1) } },
-        { s: { r: 1, c: 0 }, e: { r: 1, c: Math.max(0, headers.length - 1) } }];
-      ws['!cols'] = headers.map(() => ({ wch: 20 }));
       const wb = XLSX.utils.book_new();
-      XLSX.utils.book_append_sheet(wb, ws, 'Red Tag');
-      XLSX.writeFile(wb, `${safe}_${today()}.xlsx`);
+      sheets.forEach(sh => {
+        const ws = XLSX.utils.aoa_to_sheet([sh.head].concat(sh.rows));
+        ws['!cols'] = sh.head.map((h, i) => ({ wch: Math.min(60, Math.max(String(h).length + 2, ...sh.rows.slice(0, 200).map(r => String(r[i] ?? '').length + 2))) }));
+        XLSX.utils.book_append_sheet(wb, ws, sh.name.slice(0, 31));
+      });
+      XLSX.writeFile(wb, fname + '.xlsx');
     } else {
-      const csv = aoa.map(line => line.map(v => '"' + String(v).replace(/"/g, '""') + '"').join(',')).join('\n');
-      const a = document.createElement('a');
-      a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' }));
-      a.download = `${safe}_${today()}.csv`; a.click();
-      toast('Library Excel tidak termuat — file diunduh sebagai CSV', true);
+      const sh = sheets[0], csv = [sh.head].concat(sh.rows).map(l => l.map(x => '"' + String(x ?? '').replace(/"/g, '""') + '"').join(',')).join('\n');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['\ufeff' + csv], { type: 'text/csv' })); a.download = fname + '.csv'; a.click();
+      toast('Library Excel tidak termuat (offline): diunduh sebagai CSV (sheet pertama saja)', true);
     }
   }
-
-  function exportRtChoice(rows, evs) {
+  function rtExportSets(rows, evs) {
+    const jk = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }) : ''; };
+    const fmtT = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':') : ''; };
+    const dRw = {}; (evs || []).forEach(e => { const k = String(e.r._id); dRw[k] = (dRw[k] || 0) + ((Number(e.l.rw_new) || 0) - (Number(e.l.rw_old) || 0)); });
+    const byUpd = (a, b) => (jk(b._ru) || b.date || '').localeCompare(jk(a._ru) || a.date || '') || (Number(b._id) || 0) - (Number(a._id) || 0);
+    const stHead = ['Red Tag No.', 'Date', 'Tgl Update', 'Versigent Part Number', 'Part Number', 'Harness Name', 'Project', 'Family', 'Reason', 'Remarks', 'Qty Red Tag', 'Qty Rework', 'Rework di Filter', 'Sisa', 'Status'];
+    const stRow = r => [r.no, r.date, jk(r._ru) || r.date, r.aptivpn, r.pn, r.harness, r.project, r.family, r.reason, r.remarks, rtQ(r), Math.min(rtW(r), rtQ(r)), dRw[String(r._id)] || 0, Math.max(0, rtQ(r) - rtW(r)), rtStatus(r)];
+    const stSheet = (name, list) => ({ name, head: stHead, rows: list.slice().sort(byUpd).map(stRow) });
+    const grp = { Open: [], Rework: [], Close: [] }; rows.forEach(r => grp[rtStatus(r)].push(r));
+    return {
+      terbaru: [{ name: 'Red Tag Terbaru', head: ['Red Tag No.', 'Date', 'Versigent Part Number', 'Part Number', 'Harness Name', 'Project', 'Family', 'Qty (Pcs)', 'Reason', 'Remarks', 'Perubahan', 'Diperbarui', 'Rework Plan', 'Qty Rework', 'Status'],
+        rows: rtLatest.map(r => [r.no, r.date, r.aptivpn, r.pn, r.harness, r.project, r.family, rtQ(r), r.reason, r.remarks, r.perubahan || '', fmtT(r._ru), r.reworkplan, rtW(r), r._st])}],
+      rework: [stSheet('Detail Status Rework', grp.Rework)],
+      close: [stSheet('Detail Status Close', grp.Close)],
+      detail: [stSheet('Close', grp.Close), stSheet('Rework', grp.Rework), stSheet('Belum Rework', grp.Open)],
+      baru: [stSheet('Data New', rows.filter(r => r._new))]
+    };
+  }
+  function rtExportDialog(rows, evs, fallbackAll) {
+    const sets = rtExportSets(rows, evs);
+    const opts = [
+      ['all', 'Data Red Tag (format tabel Daily Red Tag)', 'Semua baris sesuai filter, kolom seperti file Daily Red Tag', null],
+      ['terbaru', 'Red Tag Terbaru', 'Isi tabel Red Tag Terbaru (data baru + data lama yang berubah)', sets.terbaru],
+      ['rework', 'Detail Status Red Tag Rework', 'Yang masih rework sebagian, urut hari update', sets.rework],
+      ['close', 'Detail Status Red Tag Close', 'Yang sudah Close, urut hari update', sets.close],
+      ['detail', 'Detail Status Keseluruhan', 'Close, Rework, dan Belum Rework (3 sheet dalam satu file)', sets.detail],
+      ['baru', 'Hanya Data New', 'Baris dengan Remarks "new" dari upload terakhir', sets.baru]
+    ];
     const ov = document.createElement('div'); ov.className = 'cd-overlay';
-    ov.innerHTML = `<div class="cd-box" role="dialog" aria-modal="true">
-      <h3>Export Data Red Tag</h3>
-      <p style="font-size:13px;color:var(--muted);margin:0 0 14px">Pilih jenis laporan yang ingin diunduh.</p>
-      <div class="cd-opt"><label style="display:flex;gap:10px;align-items:center;width:100%;cursor:pointer"><input type="radio" name="rt-export" value="latest" checked><span><b>Data Red Tag Terbaru</b><small>Data baru dan data lama yang diperbarui dalam 2 hari terakhir</small></span></label></div>
-      <div class="cd-opt"><label style="display:flex;gap:10px;align-items:center;width:100%;cursor:pointer"><input type="radio" name="rt-export" value="daily-rework"><span><b>Daily Status Red Tag Rework</b><small>Riwayat update harian dengan status Rework</small></span></label></div>
-      <div class="cd-opt"><label style="display:flex;gap:10px;align-items:center;width:100%;cursor:pointer"><input type="radio" name="rt-export" value="daily-close"><span><b>Daily Status Red Tag Close</b><small>Riwayat update harian dengan status Close</small></span></label></div>
-      <div class="cd-opt"><label style="display:flex;gap:10px;align-items:center;width:100%;cursor:pointer"><input type="radio" name="rt-export" value="all-status"><span><b>Detail Status Keseluruhan</b><small>Seluruh data Red Tag dengan status Open, Rework, atau Close</small></span></label></div>
-      <div class="cd-opt"><label style="display:flex;gap:10px;align-items:center;width:100%;cursor:pointer"><input type="radio" name="rt-export" value="new"><span><b>Hanya Data New</b><small>Data yang ditandai Remarks diawali “new”</small></span></label></div>
-      <div class="cd-actions"><button type="button" class="btn" data-cancel> Batal </button><button type="button" class="btn green" data-go>Export Excel</button></div>
-    </div>`;
-    const close = () => ov.remove();
+    ov.innerHTML = `<div class="dt-box" role="dialog" aria-modal="true" style="max-width:560px">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:6px"><h3 style="font-size:20px;margin:0">Export Excel Red Tag</h3><button type="button" class="btn" data-x="x" style="margin-left:auto">Tutup ✕</button></div>
+      <p style="font-size:13px;color:var(--muted);margin-bottom:14px">Isi file mengikuti filter dashboard yang sedang aktif. Pilih jenis data:</p>
+      ${opts.map((o, i) => { const n = o[3] ? o[3].reduce((a, sh) => a + sh.rows.length, 0) : rows.length; return `<label style="display:flex;gap:10px;align-items:flex-start;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:8px;cursor:pointer">
+        <input type="radio" name="rtx" value="${o[0]}" ${i === 0 ? 'checked' : ''} style="margin-top:4px"><span><b>${o[1]}</b> <small style="color:var(--muted)">(${n} baris)</small><br><small style="color:var(--muted)">${o[2]}</small></span></label>`; }).join('')}
+      <div style="display:flex;justify-content:flex-end;gap:10px;margin-top:14px"><button type="button" class="btn" data-x="x">Batal</button><button type="button" class="btn accent" data-x="go">⬇ Download</button></div></div>`;
+    const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
+    const onKey = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', onKey);
     ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
-    ov.querySelector('[data-cancel]').addEventListener('click', close);
-    ov.querySelector('[data-go]').addEventListener('click', () => {
-      const choice = ov.querySelector('input[name="rt-export"]:checked').value;
-      const fmt = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta' }) : ''; };
-      const baseFields = [['no','Red Tag No.'],['date','Date'],['pn','Part Number'],['project','Project'],['family','Family'],['reason','Reason'],['qty','Qty Red Tag'],['qtyrework','Qty Rework'],['status','Status']];
-      let title, out, fields;
-      if (choice === 'latest' || choice === 'new') {
-        const recent = rows.filter(r => {
-          const t = r._ru ? new Date(r._ru).getTime() : NaN, c = r._ca ? new Date(r._ca).getTime() : NaN;
-          return choice === 'new' ? !!r._new : (r._new || (!isNaN(t) && Date.now() - t <= 2 * 86400000 && (isNaN(c) || t - c > 5000)));
-        }).sort((a,b) => (b._ru || b._ca || '').localeCompare(a._ru || a._ca || ''));
-        title = choice === 'new' ? 'Hanya Data New' : 'Data Red Tag Terbaru';
-        out = recent.map(r => ({ no:r.no, date:r.date, pn:r.pn, project:r.project, family:r.family, reason:r.reason, qty:rtQ(r), qtyrework:rtW(r), status:rtStatus(r) }));
-        fields = baseFields;
-      } else if (choice === 'all-status') {
-        title = 'Detail Status Keseluruhan';
-        out = rows.map(r => ({ no:r.no, date:r.date, pn:r.pn, project:r.project, family:r.family, reason:r.reason, qty:rtQ(r), qtyrework:Math.min(rtW(r),rtQ(r)), status:rtStatus(r) }));
-        fields = baseFields;
-      } else {
-        const wanted = choice === 'daily-close' ? 'Close' : 'Rework';
-        title = choice === 'daily-close' ? 'Daily Status Red Tag Close' : 'Daily Status Red Tag Rework';
-        out = (evs || []).map(({l,r}) => {
-          const qty = Number(l.qty) || rtQ(r), old = Number(l.rw_old) || 0, now = Number(l.rw_new) || 0;
-          const status = now <= 0 ? 'Open' : now >= qty ? 'Close' : 'Rework';
-          return { day:fmt(l.at), no:r.no, pn:r.pn, project:r.project, family:r.family, qty, previous:old, daily:now-old, total:now, remaining:Math.max(0,qty-now), status };
-        }).filter(r => r.status === wanted).sort((a,b) => b.day.localeCompare(a.day));
-        fields = [['day','Tanggal Update'],['no','Red Tag No.'],['pn','Part Number'],['project','Project'],['family','Family'],['qty','Qty Red Tag'],['previous','Rework Sebelumnya'],['daily','Perubahan Rework'],['total','Total Rework'],['remaining','Sisa'],['status','Status']];
-      }
-      if (!out.length) toast('Tidak ada data untuk pilihan export ini.', true);
-      else exportRtCustom(title, out, fields);
+    ov.querySelectorAll('[data-x="x"]').forEach(b => b.addEventListener('click', close));
+    ov.querySelector('[data-x="go"]').addEventListener('click', () => {
+      const v = ov.querySelector('input[name=rtx]:checked').value, o = opts.find(x => x[0] === v);
       close();
+      if (v === 'all') { fallbackAll(); return; }
+      rtDownload('Red_Tag_' + o[1].replace(/[^A-Za-z0-9]+/g, '_').replace(/^_|_$/g, '') + '_' + today(), o[3]);
     });
     document.body.appendChild(ov);
   }
@@ -417,7 +413,7 @@
     });
     const byRemarks = recent.sort((a, b) => (b._new ? 1 : 0) - (a._new ? 1 : 0) || (b._ru || b._ca || '').localeCompare(a._ru || a._ca || '') || (Number(b._id) || 0) - (Number(a._id) || 0));
     const fmtDT = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':') : '-'; };
-    const latestRows = byRemarks.map(r => ({ ...r, _st: rtStatus(r), ru: fmtDT(r._ru) }));   // _new ikut tersalin
+    const latestRows = rtLatest = byRemarks.map(r => ({ ...r, _st: rtStatus(r), ru: fmtDT(r._ru) }));   // _new ikut tersalin
     const dayCols = [
       { k: 'no', l: 'Red Tag No.' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'aptivpn', l: 'Versigent Part Number' }, { k: 'pn', l: 'Part Number' }, { k: 'harness', l: 'Harness Name' }, { k: 'project', l: 'Project' },
       { k: 'family', l: 'Family' }, { k: 'qty', l: 'Qty (Pcs)', t: 'num' }, { k: 'reason', l: 'Reason' }, { k: 'remarks', l: 'Remarks' }, { k: 'perubahan', l: 'Perubahan' }, { k: 'ru', l: 'Diperbarui' },
@@ -490,12 +486,18 @@
     decorate(rows);
     // Red Tag: filter tanggal/bulan/tahun berlaku untuk TANGGAL FILE *atau* HARI DATA DIUBAH (mis. data 2 hari lalu yang diedit hari ini tetap
     // muncul saat filter "Hari Ini"). Dipakai untuk Red Tag Terbaru, Status Rework, dan Daftar Close & Rework; kartu total & Data Table tetap menurut tanggal file.
-    let rowsExt = rows;
+    let rowsExt = rows, kpiRows = rows, kpiUpto = '', kpiOpen = null;
     if (mod === 'rt' && !board) {
       const jk = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }) : ''; };
       const okDay = d => !!d && (!st.year || d.slice(0, 4) === st.year) && (!st.month || d.slice(5, 7) === st.month) && (!st.dFrom || d >= st.dFrom) && (!st.dTo || d <= st.dTo);
       rowsExt = sortRows(all).filter(r => cfg.filters.every(f => !st[f.k] || r[f.k] === st[f.k]) && (okDay((r.date || '').slice(0, 10)) || okDay(jk(r._ru))));
       decorate(rowsExt);
+      // Kartu total Red Tag = KUMULATIF sampai tanggal akhir filter (atau hari ini): semua red tag sejak awal yang tanggalnya <= tanggal itu
+      // (filter Project/Family tetap berlaku). Jadi filter "Hari Ini" tidak lagi menampilkan 0 bila belum ada red tag baru hari itu.
+      kpiUpto = st.dTo || today();
+      kpiRows = sortRows(all).filter(r => cfg.filters.every(f => !st[f.k] || r[f.k] === st[f.k]) && (r.date || '').slice(0, 10) <= kpiUpto);
+      // ...dan hanya yang BELUM Close (Open + Rework sebagian); kartu bisa diklik untuk melihat daftarnya
+      kpiRows = kpiOpen = kpiRows.filter(r => rtStatus(r) !== 'Close');
     }
     // Riwayat update rework: kejadian yang HARI UPDATE-nya masuk filter tanggal/bulan/tahun (+ filter Project/Family dari red tag-nya)
     let rtEvents = [];
@@ -534,7 +536,7 @@
         all.forEach(r => { const t = r._ca ? new Date(r._ca).getTime() : NaN; r._new = !isNaN(t) && mx - t <= 10 * 60 * 1000; });
         newCount = rows.filter(r => r._new).length;
       } else all.forEach(r => { r._new = false; }); }
-    const kpis = board ? [] : cfg.kpis(rows);
+    const kpis = board ? [] : cfg.kpis(kpiRows).map(k => kpiOpen ? { ...k, l: k.l + ' · belum close' } : k);
 
     const charts = cfg.charts.map((c, ci) => {
       const m = {};
@@ -580,7 +582,7 @@
         <div class="chart"><h4>Total Scar by Years</h4><div class="gbox"><canvas id="b-years"></canvas></div></div>
       </div>
       <div class="b-row b3">
-        <div class="chart"><h4>Total Scar by Close Date</h4><div class="gbox"><canvas id="b-close"></canvas></div></div>
+        <div class="chart"><h4>Total Scar by Plant</h4><div class="gbox"><canvas id="b-plant"></canvas></div></div>
         <div class="chart"><h4>Ringkasan Close Date <small style="text-transform:none;letter-spacing:0;color:var(--muted);font-weight:400">· klik untuk detail</small></h4><div class="cs-grid" id="b-closesum"></div></div>
       </div>
     </div>`;
@@ -592,9 +594,10 @@
         <div class="btnrow${user.role === 'input' || board ? ' wide' : ''}"><button class="btn" id="f-reset">Reset Filter</button><button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button>' : ''}</div>
       </div>
       ${cleared ? `<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis; klik ⟳ Refresh → "Kembalikan semua data" untuk menampilkan semuanya.</div>` : ''}
+      ${kpiUpto ? `<div class="new-note" style="margin-right:8px;background:#FFF4E5;border-color:#F3D3A5;color:#8A5A12"><i style="background:#CD7925"></i>Kartu total = kumulatif sampai ${fmtDate(kpiUpto)}, hanya yang BELUM close (${kpiRows.length} red tag) · klik kartu untuk melihat daftarnya</div>` : ''}
       ${updCount ? `<div class="new-note upd-note" style="margin-right:8px"><i></i>Baris biru = data diperbarui, 2 hari terakhir (${updCount} baris)</div>` : ''}
       ${newCount ? `<div class="new-note"><i></i>Baris hijau = data baru (${mod === 'rt' ? 'Remarks &quot;new&quot; dari file terakhir diupload' : 'upload/input terbaru'}) · ${newCount} baris</div>` : ''}
-      ${board ? boardHTML : `<div class="kpis">${kpis.map(k => `<div class="kpi"><div class="v">${k.v}</div><div class="l">${k.l}</div></div>`).join('')}</div>
+      ${board ? boardHTML : `<div class="kpis">${kpis.map(k => `<div class="kpi${kpiOpen ? ' click' : ''}"${kpiOpen ? ' data-kpi="open" title="Klik untuk melihat red tag yang belum close"' : ''}><div class="v">${k.v}</div><div class="l">${k.l}</div></div>`).join('')}</div>
       ${mod === 'rt' ? rtHTML(rowsExt, rtEvents) : ''}
       ${top3HTML}
       ${mod === 'rw' ? `
@@ -629,6 +632,7 @@
       st.years = [...cur]; render();
     }));
     app.querySelectorAll('[data-rtday]').forEach(b => b.addEventListener('click', () => { st.rtDate = b.dataset.rtday; render(); }));
+    app.querySelectorAll('.kpi[data-kpi]').forEach(k => k.addEventListener('click', () => showRtDetail(kpiOpen, 'Rework', rtEvents, 'Red Tag Belum Close sampai ' + fmtDate(kpiUpto), ['Close'])));
     const rtd = app.querySelector('#rt-day'); if (rtd) rtd.addEventListener('change', () => { rtDay = rtd.value; render(); });
     app.querySelectorAll('[data-rtst]').forEach(b => b.addEventListener('click', () => showRtDetail(rowsExt, b.dataset.rtst, rtEvents)));
     const rs = app.querySelector('select[data-rtsel]');
@@ -638,7 +642,7 @@
     $('#f-reset').addEventListener('click', () => { Object.keys(st).forEach(k => delete st[k]); render(); });
     $('#f-refresh').addEventListener('click', onRefreshClick);
     const ex = $('#f-export');
-    if (ex) ex.addEventListener('click', () => mod === 'rt' ? exportRtChoice(rowsExt, rtEvents) : exportExcel(mod, rows));
+    if (ex) ex.addEventListener('click', () => (mod === 'rt' && !board) ? rtExportDialog(rowsExt, rtEvents, () => exportExcel(mod, rows)) : exportExcel(mod, rows));
     const cl = $('#f-clear');
     if (cl) cl.addEventListener('click', () => {
       if (user.role !== 'input') return;               // lapis 1 (tampilan); lapis 2: verifyEngineering() saat konfirmasi
@@ -970,11 +974,11 @@
     mk('b-years', 'bar', count(r => r.date.slice(0, 4)).sort((a, b) => a[0].localeCompare(b[0])), { backgroundColor: '#FF8A80', maxBarThickness: 44 }, { scales: barScales });
     // 8) Close Date: jumlah SCAR per bulan penutupan (kolom due = Close Date); yang belum punya Close Date tidak ikut grafik, dihitung di ringkasan
     const closed = rows.filter(r => r.due);
-    const cm = new Map(); closed.forEach(r => { const k = String(r.due).slice(0, 7); cm.set(k, (cm.get(k) || 0) + 1); });
-    const closeEntries = [...cm.entries()].sort((a, b) => a[0].localeCompare(b[0])).map(([k, n]) => [MONTHS[+k.slice(5, 7) - 1].slice(0, 3) + ' ' + k.slice(0, 4), n]);
-    const cEl = $('#b-close');
-    if (closeEntries.length) mk('b-close', 'bar', closeEntries, { backgroundColor: '#81C995', maxBarThickness: 40 }, { scales: barScales });
-    else if (cEl) cEl.parentElement.innerHTML = '<div class="empty">Belum ada data Close Date.</div>';
+    // Total SCAR per Plant (kolom plant; yang belum diisi dikelompokkan "Belum diisi")
+    const plantEntries = byCount(count(r => String(r.plant || '').trim() || 'Belum diisi'));
+    const cEl = $('#b-plant');
+    if (plantEntries.length) mk('b-plant', 'bar', plantEntries, { backgroundColor: '#81C995', maxBarThickness: 44 }, { scales: barScales });
+    else if (cEl) cEl.parentElement.innerHTML = '<div class="empty">Belum ada data Plant.</div>';
     // Ringkasan Close Date (tiap kotak bisa diklik -> daftar SCAR di baliknya)
     const sum = $('#b-closesum');
     if (sum) {
