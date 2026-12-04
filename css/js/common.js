@@ -262,7 +262,7 @@ function renderTable(cfg, rows, opts) {
   const edt = opts.edit && rows.some(r => r._id != null);
   const cols = cfg.cols.filter(c => c.t !== 'rw' || rows.some(r => r._rwq !== undefined));   // kolom Rework hanya bila datanya dimuat
   const th = (sel ? '<th style="width:36px"><input type="checkbox" data-sel-all title="Pilih semua baris yang tampil"></th>' : '') +
-    cols.map(c => `<th>${c.l}</th>`).join('') + (del || edt ? '<th>Aksi</th>' : '');
+    cols.map(c => `<th class="c-${esc(c.k)}">${c.l}</th>`).join('') + (del || edt ? '<th>Aksi</th>' : '');
   const body = rows.map(r => (r._new ? '<tr class="row-new" title="Data baru dari upload terbaru">' : r._upd ? '<tr class="row-upd" title="Data diperbarui' + (r._updAt ? ' ' + esc(r._updAt) : '') + '">' : '<tr>') + (sel ? `<td><input type="checkbox" data-sel="${esc(r._id)}"></td>` : '') + cols.map(c => {
     const v = r[c.k];
     if (c.t === 'rw') {
@@ -270,9 +270,9 @@ function renderTable(cfg, rows, opts) {
       const q = Number(r.qty) || 0, d = r._rwq || 0, nd = (r._rwdocs || []).length, ok = d > 0 || nd > 0, cls = ok ? 'rw-done' : 'rw-none';   // ada data rework (catatan atau dokumen file upload) = sudah dirework
       return `<td><button type="button" class="rw-btn ${cls}" data-rw="${esc(r._id)}" title="Klik untuk melihat detail rework">${d > 0 ? 'Sudah dirework (' + d + '/' + q + ')' : nd > 0 ? 'Sudah dirework (' + nd + ' dok)' : 'Belum dirework'} ›</button></td>`;
     }
-    if (c.t === 'badge') return `<td>${badge(v)}</td>`;
-    if (c.t === 'date' || c.t === 'num') return `<td class="mono">${esc(v)}</td>`;
-    return `<td>${esc(v)}</td>`;
+    if (c.t === 'badge') return `<td class="c-${esc(c.k)}">${badge(v)}</td>`;
+    if (c.t === 'date' || c.t === 'num') return `<td class="mono c-${esc(c.k)}">${esc(v)}</td>`;
+    return `<td class="c-${esc(c.k)}">${esc(v)}</td>`;
   }).join('') + (del || edt ? `<td style="white-space:nowrap">${edt ? `<button type="button" class="btn" style="padding:4px 10px;margin-right:6px" data-edit="${esc(r._id)}">Edit</button>` : ''}${del ? `<button type="button" class="btn danger" style="padding:4px 10px" data-del="${esc(r._id)}">Hapus</button>` : ''}</td>` : '') + '</tr>').join('');
   const ncol = cols.length + (sel ? 1 : 0) + (del || edt ? 1 : 0);
   const empty = `<tr><td colspan="${ncol}" class="empty" style="text-align:center;padding:24px">Tidak ada data</td></tr>`;

@@ -104,6 +104,21 @@
     .f-dates>div:not(.f-quick){min-width:190px}.f-quick{display:flex;gap:8px;flex-wrap:wrap}
     /* Red Tag: terbaru per hari + status rework */
     .kpi.click{cursor:pointer;transition:box-shadow .15s,transform .15s}.kpi.click:hover{box-shadow:0 4px 14px rgba(205,121,37,.25);transform:translateY(-1px)}
+    .rt-latest th{white-space:normal;line-height:1.25;vertical-align:bottom}
+    .rt-latest th:nth-child(1),.rt-latest td:nth-child(1){width:64px;max-width:64px;padding-left:12px;padding-right:6px;font-size:12.5px}
+    .rt-latest th:nth-child(3),.rt-latest td:nth-child(3){width:96px;max-width:96px;padding-left:6px;padding-right:6px;font-size:12.5px}
+    .rt-latest th:nth-child(8),.rt-latest td:nth-child(8),.rt-latest th:nth-child(9),.rt-latest td:nth-child(9){min-width:140px;max-width:210px;white-space:normal}
+    /* FTQ: kolom diperkecil (teks panjang turun ke baris bawah) supaya kolom awal terlihat tanpa menggeser */
+    .tbl-ftq th{white-space:normal;line-height:1.2;vertical-align:bottom;padding-left:6px;padding-right:6px}
+    .tbl-ftq td{padding-left:6px;padding-right:6px;font-size:13px}
+    .tbl-ftq .c-date{width:84px;max-width:84px}.tbl-ftq .c-model{width:70px;max-width:78px;white-space:normal}.tbl-ftq .c-serial{min-width:92px;max-width:100px;white-space:normal;word-break:break-all}
+    .tbl-ftq .c-posisi{min-width:66px}.tbl-ftq .c-subfamily{width:84px;max-width:96px;white-space:normal}.tbl-ftq .c-qty{width:52px;max-width:56px}
+    .tbl-ftq .c-area{min-width:84px;max-width:110px;white-space:normal}.tbl-ftq .c-problem{width:80px;max-width:92px;white-space:normal}
+    .tbl-ftq .c-desc{min-width:104px;max-width:150px;white-space:normal}.tbl-ftq .c-root,.tbl-ftq .c-action{min-width:92px;max-width:120px;white-space:normal}.tbl-ftq .c-family{width:64px;max-width:72px;white-space:normal}.tbl-ftq .c-shift{width:60px;max-width:64px}.tbl-ftq .c-pn{min-width:118px;white-space:nowrap}
+    /* Rework: Content Rework dibatasi lebarnya (teks turun ke bawah) supaya Project & Family langsung terlihat */
+    .tbl-rw th{white-space:normal;line-height:1.2;vertical-align:bottom}
+    .tbl-rw .c-no{width:96px;max-width:110px;white-space:normal;word-break:break-all}.tbl-rw .c-date{width:90px;max-width:96px}
+    .tbl-rw .c-content{min-width:200px;max-width:380px;white-space:normal}.tbl-rw .c-project{width:90px;max-width:110px;white-space:normal}.tbl-rw .c-family{width:80px;max-width:100px;white-space:normal}
     tr.row-upd td{background:#E6F1FC}tr.row-upd:hover td{background:#D8E9FA}tr.row-upd td:first-child{box-shadow:inset 4px 0 0 #2F7FD6}
     .new-note.upd-note{background:#E6F1FC;border-color:#BCD8F5;color:#1F5FA8}.new-note.upd-note i{background:#2F7FD6}
     tr.row-new td{background:#E8F6EC}tr.row-new:hover td{background:#DDF1E3}
@@ -266,7 +281,6 @@
   const allCols = cfg.xl
     ? cfg.xl.map(([k, h]) => { const f = cfg.fields.find(x => x.k === k) || {}; return { k, l: h, t: f.type === 'date' ? 'date' : (f.type === 'number' || numKeys.has(k)) ? 'num' : undefined }; })
     : cfg.fields.map(f => ({ k: f.k, l: f.label, t: f.type === 'date' ? 'date' : f.type === 'number' ? 'num' : undefined }));
-  if (mod === 'ftq') { const qi = allCols.findIndex(c => c.k === 'qty'); allCols.splice(qi >= 0 ? qi + 1 : allCols.length, 0, { k: '_rw', l: 'Rework', t: 'rw' }); }
   const tblCfg = Object.assign({}, cfg, { cols: allCols });
 
   const nav = perm.input ? { label: 'Input Data', href: pageInput(mod) } : null;
@@ -346,8 +360,8 @@
     const stSheet = (name, list) => ({ name, head: stHead, rows: list.slice().sort(byUpd).map(stRow) });
     const grp = { Open: [], Rework: [], Close: [] }; rows.forEach(r => grp[rtStatus(r)].push(r));
     return {
-      terbaru: [{ name: 'Red Tag Terbaru', head: ['Red Tag No.', 'Date', 'Versigent Part Number', 'Part Number', 'Harness Name', 'Project', 'Family', 'Qty (Pcs)', 'Reason', 'Remarks', 'Perubahan', 'Diperbarui', 'Rework Plan', 'Qty Rework', 'Status'],
-        rows: rtLatest.map(r => [r.no, r.date, r.aptivpn, r.pn, r.harness, r.project, r.family, rtQ(r), r.reason, r.remarks, r.perubahan || '', fmtT(r._ru), r.reworkplan, rtW(r), r._st])}],
+      terbaru: [{ name: 'Red Tag Terbaru', head: ['Red Tag No.', 'Date', 'Versigent Part Number', 'Part Number', 'Project', 'Family', 'Qty (Pcs)', 'Reason', 'Remarks', 'Status', 'Diperbarui', 'Rework Plan', 'Qty Rework'],
+        rows: rtLatest.map(r => [r.no, r.date, r.aptivpn, r.pn, r.project, r.family, rtQ(r), r.reason, r.remarks, r._st, fmtT(r._ru), r.reworkplan, rtW(r)])}],
       rework: [stSheet('Detail Status Rework', grp.Rework)],
       close: [stSheet('Detail Status Close', grp.Close)],
       detail: [stSheet('Close', grp.Close), stSheet('Rework', grp.Rework), stSheet('Belum Rework', grp.Open)],
@@ -415,11 +429,11 @@
     const fmtDT = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).replace(/\./g, ':') : '-'; };
     const latestRows = rtLatest = byRemarks.map(r => ({ ...r, _st: rtStatus(r), ru: fmtDT(r._ru) }));   // _new ikut tersalin
     const dayCols = [
-      { k: 'no', l: 'Red Tag No.' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'aptivpn', l: 'Versigent Part Number' }, { k: 'pn', l: 'Part Number' }, { k: 'harness', l: 'Harness Name' }, { k: 'project', l: 'Project' },
-      { k: 'family', l: 'Family' }, { k: 'qty', l: 'Qty (Pcs)', t: 'num' }, { k: 'reason', l: 'Reason' }, { k: 'remarks', l: 'Remarks' }, { k: 'perubahan', l: 'Perubahan' }, { k: 'ru', l: 'Diperbarui' },
-      { k: 'reworkplan', l: 'Rework Plan' }, { k: 'qtyrework', l: 'Qty Rework', t: 'num' }, { k: '_st', l: 'Status', t: 'badge' }
+      { k: 'no', l: 'Red Tag No.' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'aptivpn', l: 'Versigent Part No.' }, { k: 'pn', l: 'Part Number' }, { k: 'project', l: 'Project' },
+      { k: 'family', l: 'Family' }, { k: 'qty', l: 'Qty (Pcs)', t: 'num' }, { k: 'reason', l: 'Reason' }, { k: 'remarks', l: 'Remarks' }, { k: '_st', l: 'Status', t: 'badge' }, { k: 'ru', l: 'Diperbarui' },
+      { k: 'reworkplan', l: 'Rework Plan' }, { k: 'qtyrework', l: 'Qty Rework', t: 'num' }
     ];
-    const latest = `<div class="tbl-card rt-sec"><div class="head">Red Tag Terbaru
+    const latest = `<div class="tbl-card rt-sec rt-latest"><div class="head">Red Tag Terbaru
         <small>${latestRows.length} tag · Qty ${sum(latestRows, 'qty')} pcs · Qty Rework ${sum(latestRows, 'qtyrework')} pcs · data baru (Remarks diawali "new", warna hijau) + data lama yang berubah (Remarks / Qty / Qty Rework / Rework Plan) dalam 2 hari terakhir, lalu hilang otomatis</small></div>
       ${latestRows.length ? tblScroll(renderTable({ cols: dayCols }, latestRows)) : '<div class="empty" style="padding:26px 22px">Tidak ada data baru atau perubahan data lama dalam 2 hari terakhir.</div>'}</div>`;
 
@@ -611,7 +625,7 @@
         <div class="chart"><h4>Tren per Bulan</h4><div class="gbox"><canvas id="g-trend"></canvas></div></div>
         <div class="chart"><h4>${esc(cfg.pie ? cfg.pie.t : 'Komposisi — ' + cfg.charts[0].t)}</h4><div class="pie-wrap col"><div class="gbox"><canvas id="g-pie"></canvas></div><div class="pie-legend dscroll" id="g-pie-lg"></div></div></div>
       </div>`}`}
-      <div class="tbl-card"><div class="head">Data Table (${rows.length} baris)<small>geser / drag tabel (atas-bawah & kiri-kanan) untuk melihat semua data</small>${canDelete() ? '<button type="button" class="btn danger" id="f-delsel" disabled>Hapus Terpilih (0)</button>' : ''}</div>${renderTable(tblCfg, rows, canDelete() ? { select: true, edit: true } : undefined)}</div>
+      <div class="tbl-card tbl-${mod}"><div class="head">Data Table (${rows.length} baris)<small>geser / drag tabel (atas-bawah & kiri-kanan) untuk melihat semua data</small>${canDelete() ? '<button type="button" class="btn danger" id="f-delsel" disabled>Hapus Terpilih (0)</button>' : ''}</div>${renderTable(tblCfg, rows, canDelete() ? { select: true, edit: true } : undefined)}</div>
     </div>`;
 
     bindCommon();
