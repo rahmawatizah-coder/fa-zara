@@ -35,3 +35,6 @@ Baris Red Tag yang diperbarui (2 hari terakhir) berwarna **biru** bila diubah En
 
 ## Tabel dashboard
 Kolom 1-8 tabel dibekukan (tidak ikut bergeser saat tabel digeser ke kanan). Pada layar sempit jumlah kolom beku otomatis dikurangi.
+
+## Hapus Data (kosongkan tampilan) — semua menu dashboard
+Tombol **Hapus Data** (role Engineering) hanya menyembunyikan baris yang sedang tampil sesuai filter; data di luar filter tetap tampil. Database tidak diubah. Daftar baris yang disembunyikan disimpan di browser per menu (FTQ, SCAR, Red Tag, Rework), jadi tetap berlaku saat pindah menu. Tombol **Tampilkan Data Lama** (di banner kuning dan di baris tombol filter) memunculkan kembali data yang tersembunyi **sesuai filter yang sedang aktif** (tanpa filter = semuanya); baris di luar filter tetap tersembunyi.

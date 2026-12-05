@@ -25,9 +25,15 @@
     }
     return { rows: out, error: null };
   }
+  let fullRows = [];        // seluruh data dari database (termasuk yang disembunyikan) — dipakai agar filter bisa memilih & memulihkan data lama
   let cleared = false;      // true = tampilan sedang dikosongkan lewat tombol Hapus Data (database TIDAK disentuh)
-  let hidden = new Set();   // id baris yang disembunyikan saat Hapus Data (hanya di memori halaman ini)
-  let hiddenCount = 0;
+  // id baris yang disembunyikan lewat Hapus Data. Disimpan di browser (per menu) supaya tetap berlaku saat pindah menu / muat ulang halaman.
+  const HKEY = 'qc_hidden_' + mod;
+  const loadHidden = () => { try { return new Set((JSON.parse(localStorage.getItem(HKEY)) || []).map(String)); } catch (e) { return new Set(); } };
+  const saveHidden = () => { try { hidden.size ? localStorage.setItem(HKEY, JSON.stringify([...hidden])) : localStorage.removeItem(HKEY); } catch (e) {} };
+  let hidden = loadHidden();
+  let hiddenCount = hidden.size;
+  cleared = hidden.size > 0;
   let sig = '';             // "sidik jari" data terakhir, supaya auto-refresh tidak menggambar ulang bila tidak ada perubahan
   let lastLoad = 0;
   let rwAll = [], rwErr = null, rwDocs = [];   // catatan rework FTQ (tabel ftq_rework)
@@ -211,8 +217,8 @@
           <dt>Tabel</dt><dd>${esc(cfg.slug)}</dd>
           <dt>Data ditampilkan</dt><dd>${Number(shownCount).toLocaleString('id-ID')} baris</dd></dl>
       <div class="cd-warn"><b>Perhatian:</b> data hanya dikosongkan dari <b>tampilan</b> dashboard ini, <b>bukan dihapus dari database Supabase</b>.
-        Setelah itu dashboard hanya menampilkan data <b>baru</b> yang diinput/diimpor sesudahnya.
-        Data lama bisa ditampilkan kembali lewat tombol ⟳ Refresh → "Kembalikan semua data".
+        Yang dikosongkan hanya baris yang <b>sedang tampil sesuai filter</b> (${Number(shownCount).toLocaleString('id-ID')} baris); data di luar filter tetap tampil.
+        Data yang disembunyikan bisa ditampilkan lagi kapan saja lewat tombol <b>Tampilkan Data Lama</b> (sesuai filter yang aktif saat itu).
         (Untuk menghapus permanen di database, centang baris lalu pakai "Hapus Terpilih".)</div>
       <div class="cd-actions"><button type="button" class="btn" data-cd="no">Batal</button>
         <button type="button" class="btn danger" data-cd="yes">Ya, kosongkan tampilan</button></div></div>`;
@@ -244,7 +250,7 @@
         <label class="cd-opt sel"><input type="radio" name="cd-rf" value="new" checked>
           <span><b>Refresh data baru saja</b><small>Ambil data yang baru diinput/diimpor setelah Hapus Data. Data lama tetap tersembunyi.</small></span></label>
         <label class="cd-opt"><input type="radio" name="cd-rf" value="all">
-          <span><b>Kembalikan semua data</b><small>Tampilkan lagi seluruh data dari database, termasuk ${hiddenCount.toLocaleString('id-ID')} baris yang tadi dikosongkan.</small></span></label>
+          <span><b>Tampilkan data lama sesuai filter</b><small>Munculkan lagi data yang tadi dikosongkan, hanya yang cocok dengan filter saat ini (dari ${hiddenCount.toLocaleString('id-ID')} baris tersembunyi). Tanpa filter = semuanya.</small></span></label>
         <div class="cd-warn" id="cd-rf-warn"></div>
         <div class="cd-actions"><button type="button" class="btn" data-cd="no">Batal</button>
           <button type="button" class="btn accent" data-cd="yes">Lanjutkan</button></div></div>`;
@@ -253,7 +259,7 @@
         const v = ov.querySelector('input[name="cd-rf"]:checked').value;
         ov.querySelectorAll('.cd-opt').forEach(l => l.classList.toggle('sel', l.querySelector('input').checked));
         warn.innerHTML = v === 'all'
-          ? '<b>Perhatian:</b> seluruh data lama akan muncul kembali di dashboard dan tampilan "kosong" dibatalkan. Database tidak berubah.'
+          ? '<b>Info:</b> data lama yang cocok dengan filter aktif akan muncul kembali; sisanya tetap tersembunyi. Database tidak berubah.'
           : '<b>Info:</b> hanya data baru yang ditampilkan. Database tidak berubah.';
       };
       const done = v => { ov.remove(); document.removeEventListener('keydown', onKey); resolve(v); };
@@ -269,15 +275,31 @@
     });
   }
 
-  // Mengosongkan tampilan: ingat id baris yang ada sekarang, lalu sembunyikan. TIDAK ada operasi tulis/hapus ke Supabase.
-  function clearView() {
-    hidden = new Set(all.map(r => String(r._id)));
+  // Mengosongkan tampilan: hanya baris yang tampil sesuai FILTER saat ini yang disembunyikan (data di luar filter tetap tampil).
+  // TIDAK ada operasi tulis/hapus ke Supabase. Daftar id disimpan di browser (per menu).
+  function clearView(rowsShown) {
+    const ids = new Set((rowsShown || all).map(r => String(r._id)));
+    ids.forEach(i => hidden.add(i));
     hiddenCount = hidden.size;
-    all = [];
+    all = all.filter(r => !ids.has(String(r._id)));
     cleared = true;
+    saveHidden();
     sel.clear();
+    sig = '';
     render();
-    toast('Tampilan ' + cfg.name + ' dikosongkan. Data di database tetap aman — data baru akan muncul otomatis.');
+    toast(ids.size.toLocaleString('id-ID') + ' baris ' + cfg.name + ' dikosongkan dari tampilan (sesuai filter). Data di database tetap aman — klik "Tampilkan Data Lama" untuk memunculkannya lagi.');
+  }
+
+  // Tampilkan kembali data lama yang tersimpan di database SESUAI FILTER yang sedang aktif
+  // (tanpa filter = semua data lama). Baris di luar filter tetap tersembunyi.
+  async function showOldData() {
+    await reload(true);                                   // ambil data terbaru dari database dulu
+    const back = fullRows.filter(r => hidden.has(String(r._id)) && matchFilter(r));
+    if (!back.length) { toast('Tidak ada data lama yang cocok dengan filter saat ini. Ubah / reset filter lalu coba lagi.', true); return; }
+    back.forEach(r => hidden.delete(String(r._id)));
+    hiddenCount = hidden.size; cleared = hidden.size > 0; saveHidden();
+    await reload(true);
+    toast(back.length.toLocaleString('id-ID') + ' data lama ' + cfg.name + ' ditampilkan kembali sesuai filter' + (cleared ? ' (' + hiddenCount.toLocaleString('id-ID') + ' baris lain masih disembunyikan).' : ' ✔'));
   }
 
   // Tombol ⟳ Refresh
@@ -286,9 +308,7 @@
     const choice = await chooseRefresh();
     if (!choice) return;
     if (choice === 'all') {
-      cleared = false; hidden = new Set(); hiddenCount = 0;
-      await reload(true);
-      toast('Semua data ' + cfg.name + ' ditampilkan kembali ✔');
+      await showOldData();
     } else {
       await reload(true);
       toast(all.length ? all.length + ' data baru ditampilkan ✔' : 'Belum ada data baru sejak tampilan dikosongkan.');
@@ -492,12 +512,27 @@
     return latest + rtHistHTML(evs || []) + status;
   }
 
+  // Apakah baris cocok dengan filter yang sedang aktif (dipakai tampilan tabel DAN pemulihan data lama)
+  function matchFilter(r) {
+    if (cfg.board) {
+      const ys = new Set(st.years || []);
+      return (!st.iFrom || r.date >= st.iFrom) && (!st.iTo || r.date <= st.iTo) &&
+        (!st.pFrom || (r.proddate && r.proddate >= st.pFrom)) && (!st.pTo || (r.proddate && r.proddate <= st.pTo)) &&
+        (!ys.size || ys.has(r.date.slice(0, 4)));
+    }
+    return (!st.year  || r.date.slice(0, 4) === st.year) &&
+      (!st.month || r.date.slice(5, 7) === st.month) &&
+      (!st.dFrom || r.date.slice(0, 10) >= st.dFrom) && (!st.dTo || r.date.slice(0, 10) <= st.dTo) &&
+      cfg.filters.every(f => !st[f.k] || r[f.k] === st[f.k]);
+  }
+
   function render() {
     const oldScroll = app.querySelector('.tbl-scroll');
     const keep = oldScroll ? [oldScroll.scrollTop, oldScroll.scrollLeft] : null;
-    const years = [...new Set(all.map(r => r.date.slice(0, 4)))].sort();
+    const optSrc = cleared && fullRows.length ? fullRows : all;   // pilihan filter ikut memuat data yang disembunyikan, supaya bisa dipilih lalu dipulihkan
+    const years = [...new Set(optSrc.map(r => r.date.slice(0, 4)))].sort();
     const monthOpts = MONTHS.map((m, i) => ({ v: String(i + 1).padStart(2, '0'), t: m }));
-    const fvals = cfg.filters.map(f => [...new Set(all.map(r => r[f.k]).filter(Boolean))].sort());
+    const fvals = cfg.filters.map(f => [...new Set(optSrc.map(r => r[f.k]).filter(Boolean))].sort());
     const opt = (vals, sel) => '<option value="">All</option>' + vals.map(v => {
       const val = v.v ?? v, txt = v.t ?? v;
       return `<option value="${esc(val)}" ${String(val) === sel ? 'selected' : ''}>${esc(txt)}</option>`;
@@ -505,16 +540,7 @@
 
     const board = !!cfg.board;
     const yset = new Set(st.years || []);
-    const rows = board
-      ? sortRows(all).filter(r =>
-          (!st.iFrom || r.date >= st.iFrom) && (!st.iTo || r.date <= st.iTo) &&
-          (!st.pFrom || (r.proddate && r.proddate >= st.pFrom)) && (!st.pTo || (r.proddate && r.proddate <= st.pTo)) &&
-          (!yset.size || yset.has(r.date.slice(0, 4))))
-      : sortRows(all).filter(r =>
-          (!st.year  || r.date.slice(0, 4) === st.year) &&
-          (!st.month || r.date.slice(5, 7) === st.month) &&
-          (!st.dFrom || r.date.slice(0, 10) >= st.dFrom) && (!st.dTo || r.date.slice(0, 10) <= st.dTo) &&
-          cfg.filters.every(f => !st[f.k] || r[f.k] === st[f.k]));
+    const rows = sortRows(all).filter(matchFilter);
 
     decorate(rows);
     // Red Tag: filter tanggal/bulan/tahun berlaku untuk TANGGAL FILE *atau* HARI DATA DIUBAH (mis. data 2 hari lalu yang diedit hari ini tetap
@@ -598,7 +624,7 @@
         <div class="f-dates"><div><label>DARI TANGGAL</label><input type="date" class="inp" data-b="dFrom" value="${esc(st.dFrom || '')}"></div>
           <div><label>SAMPAI TANGGAL</label><input type="date" class="inp" data-b="dTo" value="${esc(st.dTo || '')}"></div>
           <div class="f-quick"><button type="button" class="chip" data-dq="today">Hari Ini</button><button type="button" class="chip" data-dq="7">7 Hari</button><button type="button" class="chip" data-dq="30">30 Hari</button><button type="button" class="chip" data-dq="month">Bulan Ini</button><button type="button" class="chip" data-dq="clear">Semua Tanggal</button></div></div>`;
-    const boardYears = [...new Set(all.map(r => r.date.slice(0, 4)))].sort();
+    const boardYears = [...new Set(optSrc.map(r => r.date.slice(0, 4)))].sort();
     const boardHTML = !board ? '' : `<div class="board">
       <div class="b-row b1">
         <div class="chart"><h4>Total Scar by Model</h4><div class="pie-wrap"><div class="gbox"><canvas id="b-model"></canvas></div><div class="pie-legend dscroll" id="b-model-lg"></div></div></div>
@@ -626,9 +652,9 @@
     app.innerHTML = topbar(cfg.name + ' Dashboard', nav) + `<div class="page">
       <div class="filters"${board ? ' style="grid-template-columns:1fr;padding:12px 20px"' : ''}>
         ${board ? '' : filterCells}
-        <div class="btnrow${user.role === 'input' || board ? ' wide' : ''}"><button class="btn" id="f-reset">Reset Filter</button><button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button>' : ''}</div>
+        <div class="btnrow${user.role === 'input' || board ? ' wide' : ''}"><button class="btn" id="f-reset">Reset Filter</button><button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${cleared ? '<button class="btn" id="f-showold2" title="Tampilkan kembali data lama sesuai filter yang aktif">👁 Data Lama</button>' : ''}${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button>' : ''}</div>
       </div>
-      ${cleared ? `<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis; klik ⟳ Refresh → "Kembalikan semua data" untuk menampilkan semuanya.</div>` : ''}
+      ${cleared ? `<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis. <button type="button" class="btn" id="f-showold" style="margin-left:8px;padding:4px 12px">👁 Tampilkan Data Lama (sesuai filter)</button></div>` : ''}
       ${kpiUpto ? `<div class="new-note" style="margin-right:8px;background:#FFF4E5;border-color:#F3D3A5;color:#8A5A12"><i style="background:#CD7925"></i>Kartu total = kumulatif sampai ${fmtDate(kpiUpto)}, hanya yang BELUM close (${kpiRows.length} red tag) · klik kartu untuk melihat daftarnya</div>` : ''}
       ${updCount ? `<div class="new-note upd-note" style="margin-right:8px"><i></i>Baris biru = diperbarui oleh Engineering, 2 hari terakhir (${updCount} baris)</div>` : ''}
       ${updAdmCount ? `<div class="new-note adm-note" style="margin-right:8px"><i></i>Baris ungu = diperbarui oleh Admin, 2 hari terakhir (${updAdmCount} baris)</div>` : ''}
@@ -677,12 +703,14 @@
     app.querySelectorAll('select[data-f]').forEach(s => s.addEventListener('change', () => { st[s.dataset.f] = s.value; render(); }));
     $('#f-reset').addEventListener('click', () => { Object.keys(st).forEach(k => delete st[k]); render(); });
     $('#f-refresh').addEventListener('click', onRefreshClick);
+    ['#f-showold', '#f-showold2'].forEach(q => { const b = $(q); if (b) b.addEventListener('click', showOldData); });
     const ex = $('#f-export');
     if (ex) ex.addEventListener('click', () => (mod === 'rt' && !board) ? rtExportDialog(rowsExt, rtEvents, () => exportExcel(mod, rows)) : exportExcel(mod, rows));
     const cl = $('#f-clear');
     if (cl) cl.addEventListener('click', () => {
       if (user.role !== 'input') return;               // lapis 1 (tampilan); lapis 2: verifyEngineering() saat konfirmasi
-      confirmClear(rows.length, clearView);
+      if (!rows.length) { toast('Tidak ada data yang tampil pada filter ini.', true); return; }
+      confirmClear(rows.length, () => clearView(rows));
     });
     const im = $('#f-import');
     if (im) im.addEventListener('click', () => {
@@ -1197,6 +1225,7 @@
     lastLoad = Date.now();
     if (docs) rwDocs = docs;
     if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); attachRwDocs(rows, rwDocs); }
+    fullRows = rows;
     const shown = cleared ? rows.filter(r => !hidden.has(String(r._id))) : rows;
     // tanda-tangan data: SEMUA isi baris ikut dihitung (bukan hanya jumlah & id), supaya edit Qty Rework / Remarks dari halaman lain langsung terlihat
     const hsh = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return h; };
