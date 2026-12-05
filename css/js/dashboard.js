@@ -105,9 +105,28 @@
     /* Red Tag: terbaru per hari + status rework */
     .kpi.click{cursor:pointer;transition:box-shadow .15s,transform .15s}.kpi.click:hover{box-shadow:0 4px 14px rgba(205,121,37,.25);transform:translateY(-1px)}
     .rt-latest th{white-space:normal;line-height:1.25;vertical-align:bottom}
-    .rt-latest th:nth-child(1),.rt-latest td:nth-child(1){width:64px;max-width:64px;padding-left:12px;padding-right:6px;font-size:12.5px}
-    .rt-latest th:nth-child(3),.rt-latest td:nth-child(3){width:96px;max-width:96px;padding-left:6px;padding-right:6px;font-size:12.5px}
-    .rt-latest th:nth-child(8),.rt-latest td:nth-child(8),.rt-latest th:nth-child(9),.rt-latest td:nth-child(9){min-width:140px;max-width:210px;white-space:normal}
+    /* Red Tag: kolom NO, Versigent Part Number, Qty (Pcs), Reason, Remarks, Qty Rework dikecilkan (teks turun ke baris bawah) */
+    .tbl-rt th,.rt-sec th,.rt-dsec th{white-space:normal;line-height:1.2;vertical-align:bottom}
+    .tbl-rt .c-_no,.tbl-rt .c-no,.rt-sec .c-_no,.rt-sec .c-no,.rt-dsec .c-no{width:42px;min-width:42px;max-width:50px;padding-left:8px;padding-right:6px;font-size:12.5px}
+    .tbl-rt .c-aptivpn,.rt-sec .c-aptivpn,.rt-dsec .c-aptivpn{width:88px;min-width:88px;max-width:100px;padding-left:6px;padding-right:6px;font-size:12px;white-space:normal;overflow-wrap:break-word}
+    .tbl-rt .c-qty,.rt-sec .c-qty,.rt-dsec .c-qty,.tbl-rt .c-qtyrework,.rt-sec .c-qtyrework,.rt-dsec .c-qtyrework{width:54px;min-width:54px;max-width:60px;padding-left:6px;padding-right:6px;font-size:12.5px}
+    .tbl-rt .c-reason,.rt-sec .c-reason,.rt-dsec .c-reason{width:104px;min-width:104px;max-width:120px;padding-left:6px;padding-right:6px;font-size:12.5px;white-space:normal;overflow-wrap:break-word}
+    .tbl-rt .c-remarks,.rt-sec .c-remarks,.rt-dsec .c-remarks{width:112px;min-width:112px;max-width:130px;padding-left:6px;padding-right:6px;font-size:12.5px;white-space:normal;overflow-wrap:break-word}
+    /* SCAR: kolom Harness, P/N, Problem Description, Detail Root Cause, Action Plan dikecilkan */
+    .tbl-scar th{white-space:normal;line-height:1.2;vertical-align:bottom;padding-left:8px;padding-right:8px}
+    .tbl-scar td{padding-left:8px;padding-right:8px;font-size:13px}
+    .tbl-scar .c-harness,.tbl-scar .c-pn{width:92px;min-width:92px;max-width:104px;white-space:normal;overflow-wrap:break-word}
+    .tbl-scar .c-desc,.tbl-scar .c-root,.tbl-scar .c-action{width:140px;min-width:140px;max-width:160px;white-space:normal;overflow-wrap:break-word}
+    /* Kolom 1-8 dibekukan: tetap terlihat saat tabel digeser ke kanan (diatur freezeCols) */
+    .tbl-scroll th.frz{position:sticky;z-index:4}
+    .tbl-scroll td.frz{position:sticky;z-index:1;background:#fff}
+    .tbl-scroll tr:hover td.frz{background:#fffaf3}
+    .tbl-scroll tr.row-new td.frz{background:#E8F6EC}.tbl-scroll tr.row-new:hover td.frz{background:#DDF1E3}
+    .tbl-scroll tr.row-upd td.frz{background:#E6F1FC}.tbl-scroll tr.row-upd:hover td.frz{background:#D8E9FA}
+    .tbl-scroll tr.row-upd-adm td.frz{background:#F1E8FB}.tbl-scroll tr.row-upd-adm:hover td.frz{background:#E7DAF7}
+    .tbl-scroll .frz-last{box-shadow:3px 0 5px -2px rgba(17,24,39,.28)}
+    tr.row-upd.row-upd-adm td{background:#F1E8FB}tr.row-upd.row-upd-adm:hover td{background:#E7DAF7}tr.row-upd.row-upd-adm td:first-child{box-shadow:inset 4px 0 0 #8B5CF6}
+    .new-note.adm-note{background:#F1E8FB;border-color:#D9C5F3;color:#5B2FA8}.new-note.adm-note i{background:#8B5CF6}
     /* FTQ: kolom diperkecil (teks panjang turun ke baris bawah) supaya kolom awal terlihat tanpa menggeser */
     .tbl-ftq th{white-space:normal;line-height:1.2;vertical-align:bottom;padding-left:6px;padding-right:6px}
     .tbl-ftq td{padding-left:6px;padding-right:6px;font-size:13px}
@@ -278,8 +297,9 @@
 
   // Tabel data: tampilkan SEMUA kolom yang diinput (bukan hanya ringkasan), bisa digeser kiri-kanan & atas-bawah
   const numKeys = new Set(['_no', '_year']);
-  const allCols = cfg.xl
-    ? cfg.xl.map(([k, h]) => { const f = cfg.fields.find(x => x.k === k) || {}; return { k, l: h, t: f.type === 'date' ? 'date' : (f.type === 'number' || numKeys.has(k)) ? 'num' : undefined }; })
+  const xlOrder = cfg.xl && cfg.dash ? cfg.dash.map(k => cfg.xl.find(e => e[0] === k)).filter(Boolean) : cfg.xl;   // SCAR: urutan tabel dashboard (cfg.dash) beda dari urutan Excel
+  const allCols = xlOrder
+    ? xlOrder.map(([k, h]) => { const f = cfg.fields.find(x => x.k === k) || {}; return { k, l: h, t: f.type === 'date' ? 'date' : (f.type === 'number' || numKeys.has(k)) ? 'num' : undefined }; })
     : cfg.fields.map(f => ({ k: f.k, l: f.label, t: f.type === 'date' ? 'date' : f.type === 'number' ? 'num' : undefined }));
   const tblCfg = Object.assign({}, cfg, { cols: allCols });
 
@@ -312,7 +332,7 @@
     const cols = [{ k: 'no', l: 'Red Tag No.' }, { k: 'date', l: 'Date', t: 'date' }, { k: 'upd', l: 'Tgl Update', t: 'date' }, { k: 'pn', l: 'Part Number' }, { k: 'project', l: 'Project' }, { k: 'family', l: 'Family' },
       { k: 'reason', l: 'Reason' }, { k: 'qty', l: 'Qty Red Tag', t: 'num' }, { k: 'qrw', l: 'Qty Rework', t: 'num' }, { k: 'drw', l: 'Rework di Filter', t: 'num' }, { k: 'sisa', l: 'Sisa', t: 'num' }, { k: 'stt', l: 'Status', t: 'badge' }];
     const sec = key => {
-      const list = grp[key].slice().sort((a, b) => (jk(b._ru) || b.date || '').localeCompare(jk(a._ru) || a.date || '') || (Number(b._id) || 0) - (Number(a._id) || 0)).map(r => ({ _new: r._new, _upd: r._upd, _updAt: r._updAt,
+      const list = grp[key].slice().sort((a, b) => (jk(b._ru) || b.date || '').localeCompare(jk(a._ru) || a.date || '') || (Number(b._id) || 0) - (Number(a._id) || 0)).map(r => ({ _new: r._new, _upd: r._upd, _updAt: r._updAt, _updBy: r._updBy,
         no: r.no, date: r.date, upd: fmtDate(jk(r._ru) || r.date), pn: r.pn, project: r.project, family: r.family, reason: r.reason,
         qty: rtQ(r), qrw: Math.min(rtW(r), rtQ(r)), drw: (dRw[String(r._id)] > 0 ? '+' : '') + (dRw[String(r._id)] || 0), sisa: Math.max(0, rtQ(r) - rtW(r)), stt: rtStatus(r) }));
       return `<div class="rt-dsec${key === focus ? ' hl' : ''}" data-sec="${key}"><div class="head">${meta[key].t}<small>${list.length} red tag · ${sum(list, 'qty')} pcs · rework ${sum(list, 'qrw')} pcs · sisa ${sum(list, 'sisa')} pcs · ${meta[key].note}</small></div>${tblScroll(renderTable({ cols }, list))}</div>`;
@@ -331,6 +351,7 @@
     document.body.appendChild(ov);
     ov.querySelectorAll('.tbl-scroll').forEach(e => e.classList.add('dt-tbl'));
     enableAllDrag(ov);
+    freezeCols(ov);
     const hl = ov.querySelector('.rt-dsec.hl'); if (hl) hl.scrollIntoView({ block: 'start' });
   }
 
@@ -364,18 +385,16 @@
         rows: rtLatest.map(r => [r.no, r.date, r.aptivpn, r.pn, r.project, r.family, rtQ(r), r.reason, r.remarks, r._st, fmtT(r._ru), r.reworkplan, rtW(r)])}],
       rework: [stSheet('Detail Status Rework', grp.Rework)],
       close: [stSheet('Detail Status Close', grp.Close)],
-      detail: [stSheet('Close', grp.Close), stSheet('Rework', grp.Rework), stSheet('Belum Rework', grp.Open)],
       baru: [stSheet('Data New', rows.filter(r => r._new))]
     };
   }
   function rtExportDialog(rows, evs, fallbackAll) {
     const sets = rtExportSets(rows, evs);
     const opts = [
-      ['all', 'Data Red Tag (format tabel Daily Red Tag)', 'Semua baris sesuai filter, kolom seperti file Daily Red Tag', null],
+      ['all', 'Data Red Tag (format tabel Detail Red Tag)', 'Semua baris sesuai filter, kolom seperti file Detail Red Tag', null],
       ['terbaru', 'Red Tag Terbaru', 'Isi tabel Red Tag Terbaru (data baru + data lama yang berubah)', sets.terbaru],
       ['rework', 'Detail Status Red Tag Rework', 'Yang masih rework sebagian, urut hari update', sets.rework],
       ['close', 'Detail Status Red Tag Close', 'Yang sudah Close, urut hari update', sets.close],
-      ['detail', 'Detail Status Keseluruhan', 'Close, Rework, dan Belum Rework (3 sheet dalam satu file)', sets.detail],
       ['baru', 'Hanya Data New', 'Baris dengan Remarks "new" dari upload terakhir', sets.baru]
     ];
     const ov = document.createElement('div'); ov.className = 'cd-overlay';
@@ -459,7 +478,7 @@
     const dayOpts = '<option value="">Semua hari update</option>' + Object.keys(dayCnt).sort().reverse().map(d => `<option value="${d}" ${d === rtDay ? 'selected' : ''}>${fmtDate(d)} (${dayCnt[d]})</option>`).join('');
     const stRows = stAll.filter(r => !rtDay || upDay(r) === rtDay).map(r => {
       const status = rtStatus(r);
-      return { _new: r._new, _upd: r._upd, _updAt: r._updAt, upd: fmtDate(upDay(r)), no: r.no, date: r.date, pn: r.pn, project: r.project, family: r.family, qty: rtQ(r),
+      return { _new: r._new, _upd: r._upd, _updAt: r._updAt, _updBy: r._updBy, upd: fmtDate(upDay(r)), no: r.no, date: r.date, pn: r.pn, project: r.project, family: r.family, qty: rtQ(r),
         qclose: status === 'Close' ? rtQ(r) : 0, qrework: status === 'Rework' ? rtW(r) : 0, sisa: Math.max(0, rtQ(r) - rtW(r)), status };
     });
     const stCols = [
@@ -523,7 +542,7 @@
         cfg.filters.every(f => !st[f.k] || e.r[f.k] === st[f.k]));
     }
     // Tandai data dari upload/input TERBARU (waktu masuk = created_at; satu gelombang = 10 menit terakhir). Hijau di tabel.
-    let newCount = 0, updCount = 0;
+    let newCount = 0, updCount = 0, updAdmCount = 0;
     if (mod === 'rt') {
       // Red Tag: data baru = Remarks di Excel diberi warna biru & diawali kata "new" (mis. "new (Menunggu Kedatangan Material)")
       // ...dan hanya dari file TERAKHIR yang diupload. Baris "new" bisa baris baru ATAU data lama yang Remarks-nya diperbarui file itu,
@@ -542,8 +561,10 @@
         const t = r._ru ? new Date(r._ru).getTime() : NaN, c = r._ca ? new Date(r._ca).getTime() : NaN;
         r._upd = !r._new && !isNaN(t) && Date.now() - t <= 2 * 24 * 60 * 60 * 1000 && (isNaN(c) || t - c > 5000);
         r._updAt = r._upd ? jt(r._ru) : '';
+        r._updBy = r._upd && r.updated_by === 'admin' ? 'admin' : (r._upd ? 'input' : '');   // Admin = ungu, Engineering (atau data lama tanpa catatan pengubah) = biru
       });
-      updCount = rows.filter(r => r._upd).length;
+      updCount = rows.filter(r => r._upd && r._updBy !== 'admin').length;
+      updAdmCount = rows.filter(r => r._upd && r._updBy === 'admin').length;
     } else { const ts = all.map(r => (r._ca ? new Date(r._ca).getTime() : NaN)).filter(t => !isNaN(t));
       const mx = ts.length ? Math.max(...ts) : NaN;
       if (!isNaN(mx) && ts.some(t => mx - t > 10 * 60 * 1000)) {          // bila semua baris masuk bersamaan, tidak ada yang 'terbaru'
@@ -609,7 +630,8 @@
       </div>
       ${cleared ? `<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis; klik ⟳ Refresh → "Kembalikan semua data" untuk menampilkan semuanya.</div>` : ''}
       ${kpiUpto ? `<div class="new-note" style="margin-right:8px;background:#FFF4E5;border-color:#F3D3A5;color:#8A5A12"><i style="background:#CD7925"></i>Kartu total = kumulatif sampai ${fmtDate(kpiUpto)}, hanya yang BELUM close (${kpiRows.length} red tag) · klik kartu untuk melihat daftarnya</div>` : ''}
-      ${updCount ? `<div class="new-note upd-note" style="margin-right:8px"><i></i>Baris biru = data diperbarui, 2 hari terakhir (${updCount} baris)</div>` : ''}
+      ${updCount ? `<div class="new-note upd-note" style="margin-right:8px"><i></i>Baris biru = diperbarui oleh Engineering, 2 hari terakhir (${updCount} baris)</div>` : ''}
+      ${updAdmCount ? `<div class="new-note adm-note" style="margin-right:8px"><i></i>Baris ungu = diperbarui oleh Admin, 2 hari terakhir (${updAdmCount} baris)</div>` : ''}
       ${newCount ? `<div class="new-note"><i></i>Baris hijau = data baru (${mod === 'rt' ? 'Remarks &quot;new&quot; dari file terakhir diupload' : 'upload/input terbaru'}) · ${newCount} baris</div>` : ''}
       ${board ? boardHTML : `<div class="kpis">${kpis.map(k => `<div class="kpi${kpiOpen ? ' click' : ''}"${kpiOpen ? ' data-kpi="open" title="Klik untuk melihat red tag yang belum close"' : ''}><div class="v">${k.v}</div><div class="l">${k.l}</div></div>`).join('')}</div>
       ${mod === 'rt' ? rtHTML(rowsExt, rtEvents) : ''}
@@ -676,8 +698,42 @@
     if (board) drawBoard(rows); else drawGraphs(rows);
     const sc = app.querySelector('.tbl-scroll');
     enableAllDrag();
+    freezeCols(app);
     if (sc && keep) { sc.scrollTop = keep[0]; sc.scrollLeft = keep[1]; }
   }
+
+  // Bekukan kolom 1-8 (plus kolom centang bila ada) supaya tetap tampak saat tabel digeser ke kanan.
+  // Lebar tiap kolom diukur, lalu dipakai sebagai posisi `left` sticky. Bila kolom beku memakan >65% lebar tabel
+  // (layar sempit), jumlah kolom beku dikurangi otomatis agar masih ada ruang untuk menggeser.
+  const FREEZE_N = 8;
+  function freezeCols(root) {
+    (root || document).querySelectorAll('.tbl-scroll').forEach(sc => {
+      const tb = sc.querySelector('table'), hr = tb && tb.tHead && tb.tHead.rows[0];
+      if (!tb || !hr) return;
+      tb.querySelectorAll('.frz').forEach(c => { c.classList.remove('frz', 'frz-last'); c.style.left = ''; });
+      const ths = [...hr.cells];
+      const hasSel = !!hr.querySelector('input[data-sel-all]');
+      const dataN = ths.filter(t => /(^|\s)c-/.test(t.className)).length;
+      if (dataN <= FREEZE_N) return;                          // semua kolom muat di 8 kolom: tidak ada yang perlu dibekukan
+      const w = ths.map(t => t.getBoundingClientRect().width);
+      const limit = sc.clientWidth * 0.65;
+      let n = (hasSel ? 1 : 0) + FREEZE_N, tot = 0;
+      for (let i = 0; i < n; i++) tot += w[i];
+      while (n > 1 && tot > limit) { n--; tot -= w[n]; }
+      if (n < 1 || tot > limit) return;
+      const lefts = []; let x = 0;
+      for (let i = 0; i < n; i++) { lefts.push(x); x += w[i]; }
+      [...tb.rows].forEach(r => {
+        if (r.cells.length < ths.length) return;              // baris "Tidak ada data" (colspan)
+        for (let i = 0; i < n; i++) {
+          const c = r.cells[i]; c.classList.add('frz'); c.style.left = lefts[i] + 'px';
+          if (i === n - 1) c.classList.add('frz-last');
+        }
+      });
+    });
+  }
+  let frzT;
+  window.addEventListener('resize', () => { clearTimeout(frzT); frzT = setTimeout(() => freezeCols(document), 150); });
 
   // Daftar/tabel bisa di-drag (klik tahan lalu tarik) ke segala arah, selain scroll mouse/trackpad/sentuh biasa
   function enableDragScroll(el) {
@@ -825,6 +881,7 @@
     document.body.appendChild(ov);
     ov.querySelectorAll('.tbl-scroll').forEach(e => e.classList.add('dscroll', 'dt-tbl'));
     enableAllDrag(ov);
+    freezeCols(ov);
   }
 
   /* ---------- Rework FTQ: klik kolom Rework pada defect -> tanggal, jumlah, dan siapa yang rework ---------- */
@@ -937,6 +994,7 @@
     document.body.appendChild(ov);
     ov.querySelectorAll('.tbl-scroll').forEach(e => { e.classList.add('dt-tbl'); e.style.maxHeight = '62vh'; });
     enableAllDrag(ov);
+    freezeCols(ov);
   }
 
   /* ---------- Board SCAR (sesuai tampilan Power BI) ---------- */

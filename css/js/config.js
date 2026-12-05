@@ -130,6 +130,8 @@ const MODULES = {
       ['desc','Problem Description'], ['analysis','4M Analysis'], ['root','Detail Root Cause'], ['qty','Qty Case'],
       ['action','Action Plan'], ['_year','Years'], ['status','Status'], ['due','Close Date']
     ],
+    /* Urutan kolom TABEL DASHBOARD SCAR (hanya tampilan; format Excel tetap mengikuti xl di atas) */
+    dash: ['_no','_month','plant','date','due','no','level','status','model','family','pn','harness','proddate','event','desc','analysis','root','qty','action','_year'],
     cols: [
       { k: 'no', l: 'SCAR No.' }, { k: 'date', l: 'Issue Date', t: 'date' }, { k: 'plant', l: 'Plant' }, { k: 'level', l: 'SCAR Level', t: 'badge' },
       { k: 'model', l: 'Model' }, { k: 'family', l: 'Family' }, { k: 'pn', l: 'P/N' },
@@ -144,7 +146,7 @@ const MODULES = {
 
     rt: {
     name: 'Red Tag', slug: 'redtag', storeKey: 'rt_data_v1', prefix: 'RT-', idKey: 'no',
-    desc: 'Daily Red Tag Check: part/harness yang ditahan beserta alasan, remarks, dan rencana rework.',
+    desc: 'Detail Red Tag Check: part/harness yang ditahan beserta alasan, remarks, dan rencana rework.',
     filters: [{ k: 'project', label: 'Project' }, { k: 'family', label: 'Family' }],
     kpis: r => [
       { v: r.length,                                         l: 'Total Red Tag' },
@@ -171,7 +173,7 @@ const MODULES = {
       { k: 'reworkplan',label: 'Rework Plan',        type: 'text' },
       { k: 'qtyrework', label: 'Qty Rework',         type: 'number', def: 0 }
     ],
-    xlTitle: 'DAILY RED TAG CHECK',
+    xlTitle: 'DETAIL RED TAG CHECK',
     xlSheet: 'RED TAG LIST',
     xl: [
       ['_no','No'], ['aptivpn','Versigent Part Number'], ['pn','Part Number'], ['harness','Harness Name'], ['project','Project'], ['family','Family'],

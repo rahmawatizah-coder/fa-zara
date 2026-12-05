@@ -263,7 +263,7 @@ function renderTable(cfg, rows, opts) {
   const cols = cfg.cols.filter(c => c.t !== 'rw' || rows.some(r => r._rwq !== undefined));   // kolom Rework hanya bila datanya dimuat
   const th = (sel ? '<th style="width:36px"><input type="checkbox" data-sel-all title="Pilih semua baris yang tampil"></th>' : '') +
     cols.map(c => `<th class="c-${esc(c.k)}">${c.l}</th>`).join('') + (del || edt ? '<th>Aksi</th>' : '');
-  const body = rows.map(r => (r._new ? '<tr class="row-new" title="Data baru dari upload terbaru">' : r._upd ? '<tr class="row-upd" title="Data diperbarui' + (r._updAt ? ' ' + esc(r._updAt) : '') + '">' : '<tr>') + (sel ? `<td><input type="checkbox" data-sel="${esc(r._id)}"></td>` : '') + cols.map(c => {
+  const body = rows.map(r => (r._new ? '<tr class="row-new" title="Data baru dari upload terbaru">' : r._upd ? '<tr class="row-upd' + (r._updBy === 'admin' ? ' row-upd-adm' : '') + '" title="Data diperbarui' + (r._updBy ? ' oleh ' + esc(ROLE_LABEL[r._updBy] || r._updBy) : '') + (r._updAt ? ' ' + esc(r._updAt) : '') + '">' : '<tr>') + (sel ? `<td><input type="checkbox" data-sel="${esc(r._id)}"></td>` : '') + cols.map(c => {
     const v = r[c.k];
     if (c.t === 'rw') {
       if (!isMissingDefect(r)) return '<td class="mono" title="Rework hanya disambungkan untuk Missing Component; sumber lain dari file Rework yang diupload">–</td>';
@@ -545,8 +545,9 @@ function editRow(mod, row) {
       if (bad) { toast('Lengkapi semua field yang wajib diisi (*)', true); bad.focus(); return; }
       const btn = form.querySelector('[data-ed="yes"]'); btn.disabled = true; btn.textContent = 'Menyimpan…';
       // Red Tag: catat waktu perubahan dari aplikasi juga (tidak hanya trigger database), supaya tampil di Red Tag Terbaru & penanda biru
-      if (mod === 'rt' && ['remarks', 'qty', 'qtyrework', 'reworkplan'].some(k => String(row[k] ?? '') !== String(rec[k] ?? ''))) rec.remarks_updated_at = new Date().toISOString();
+      if (mod === 'rt' && ['remarks', 'qty', 'qtyrework', 'reworkplan'].some(k => String(row[k] ?? '') !== String(rec[k] ?? ''))) { rec.remarks_updated_at = new Date().toISOString(); const cu = getUser(); if (cu && cu.role) rec.updated_by = cu.role; }   // updated_by = Admin / Engineering -> beda warna baris
       let err = await updateRow(mod, row._id, rec);
+      if (err && rec.updated_by && /updated_by/i.test(err.message || '')) { delete rec.updated_by; err = await updateRow(mod, row._id, rec); }   // SQL 22 belum dijalankan
       if (err && rec.remarks_updated_at && /remarks_updated_at/i.test(err.message || '')) { delete rec.remarks_updated_at; err = await updateRow(mod, row._id, rec); }   // kolom belum ada di database
       if (err) { toast(err.message, true); btn.disabled = false; btn.textContent = 'Simpan Perubahan'; return; }
       toast('Perubahan ' + cfg.name + ' tersimpan ✔');

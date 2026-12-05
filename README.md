@@ -29,3 +29,9 @@ Pembatasan *input* dijaga di database (RLS). Pembatasan Excel hanya di tampilan.
 
 ## SCAR: Close Date
 Close Date = kolom `due` yang sudah ada di tabel `scar` (sebelumnya berlabel Due Date). Tidak perlu SQL baru. Tampil di form input, tabel dashboard SCAR, dan kolom terakhir Excel.
+
+## Red Tag: warna baris diperbarui
+Baris Red Tag yang diperbarui (2 hari terakhir) berwarna **biru** bila diubah Engineering (edit / impor Excel) dan **ungu** bila diubah Admin. Jalankan `supabase/22-redtag-updated-by.sql` sekali agar pengubah tercatat (tanpa SQL ini, semua baris diperbarui tampil biru).
+
+## Tabel dashboard
+Kolom 1-8 tabel dibekukan (tidak ikut bergeser saat tabel digeser ke kanan). Pada layar sempit jumlah kolom beku otomatis dikurangi.

@@ -209,7 +209,7 @@
     }
     return out;
   }
-  /* ---------- RED TAG (format "DAILY RED TAG CHECK") ---------- */
+  /* ---------- RED TAG (format "DETAIL RED TAG CHECK" / "DAILY RED TAG CHECK" lama) ---------- */
   // Family Red Tag: buang nomor urut di depan nama ('1. Body' -> 'Body', '10. Door FR RH' -> 'Door FR RH')
   const stripNo = v => String(v ?? '').replace(/^\s*\d+\s*[.)\-:]\s*/, '').trim();
   // Penanda "Close" di file Red Tag (kolom Status / Remarks / Rework Plan). "not close", "belum close", "unclose" tidak dihitung.
@@ -549,11 +549,14 @@
         }
         let updDone = 0;
         if (upd.length) {
-          let withNote = true;
+          let withNote = true, withBy = true;
+          const byRole = (getUser() || {}).role || 'input';   // pengubah data: Engineering ('input') atau Admin -> beda warna baris di dashboard
           for (let i = 0; i < upd.length; i++) {
             const c = upd[i];
-            let { error } = await sb.from(cfg.slug).update(withNote ? Object.assign({}, c.patch, { perubahan: rtDiffText(c.diffs) }) : c.patch).eq('id', c.id);
-            if (error && withNote && /perubahan/i.test(error.message || '')) { withNote = false; ({ error } = await sb.from(cfg.slug).update(c.patch).eq('id', c.id)); }   // SQL 17 belum dijalankan
+            const mk = () => Object.assign({}, c.patch, withNote ? { perubahan: rtDiffText(c.diffs) } : {}, withBy ? { updated_by: byRole } : {});
+            let { error } = await sb.from(cfg.slug).update(mk()).eq('id', c.id);
+            if (error && withBy && /updated_by/i.test(error.message || '')) { withBy = false; ({ error } = await sb.from(cfg.slug).update(mk()).eq('id', c.id)); }   // SQL 22 belum dijalankan
+            if (error && withNote && /perubahan/i.test(error.message || '')) { withNote = false; ({ error } = await sb.from(cfg.slug).update(mk()).eq('id', c.id)); }   // SQL 17 belum dijalankan
             if (error) throw error;
             updDone++;
             if (i % 10 === 0) { setStatus('Memperbarui data lama… ' + fmtN(updDone) + ' / ' + fmtN(upd.length)); await tick(); }
