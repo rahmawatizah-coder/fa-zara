@@ -3,9 +3,9 @@
    * Pustaka CDN (Supabase, pembaca barcode): disimpan saat online pertama, lalu dipakai dari cache.
    * Permintaan ke Supabase (data/login) TIDAK pernah disimpan di sini.
    Naikkan VERSION bila daftar SHELL berubah. */
-const VERSION = 'qc-defect-v1';
+const VERSION = 'qc-defect-v2';
 const SHELL = ['./', 'index.html', 'menu.html', 'input-defect.html', 'manifest.webmanifest',
-  'css/theme.css', 'css/js/config.js', 'css/js/common.js', 'css/js/offline.js', 'css/js/defect.js',
+  'css/theme.css', 'css/mode.css', 'css/js/theme.js', 'css/js/config.js', 'css/js/common.js', 'css/js/offline.js', 'css/js/defect.js',
   'assets/logo.png', 'assets/icon-192.png', 'assets/icon-512.png'];
 const CDN = ['https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
   'https://cdn.jsdelivr.net/npm/html5-qrcode@2.3.8/html5-qrcode.min.js'];

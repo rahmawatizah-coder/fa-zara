@@ -412,6 +412,8 @@
     return out;
   }
 
+  window.FtqImportAPI = Object.assign({ readWorkbook, rtKey }, API);   // dipakai dashboard: 'Tampilkan dari File'
+
   async function fetchAllNos(cfg) {
     const out = [], size = 1000;
     for (let from = 0; ; from += size) {

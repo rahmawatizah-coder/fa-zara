@@ -38,3 +38,16 @@ Kolom 1-8 tabel dibekukan (tidak ikut bergeser saat tabel digeser ke kanan). Pad
 
 ## Hapus Data (kosongkan tampilan) — semua menu dashboard
 Tombol **Hapus Data** (role Engineering) hanya menyembunyikan baris yang sedang tampil sesuai filter; data di luar filter tetap tampil. Database tidak diubah. Daftar baris yang disembunyikan disimpan di browser per menu (FTQ, SCAR, Red Tag, Rework), jadi tetap berlaku saat pindah menu. Tombol **Tampilkan Data Lama** (di banner kuning dan di baris tombol filter) memunculkan kembali data yang tersembunyi **sesuai filter yang sedang aktif** (tanpa filter = semuanya); baris di luar filter tetap tersembunyi.
+
+## Tampilkan dari File (FTQ, SCAR, Red Tag, Rework)
+Tombol **📄 Tampilkan dari File** membaca file Excel yang dipilih lalu menampilkan HANYA data yang ada di file itu, diambil dari database (file tidak diupload ulang). Cara mencocokkan: SCAR = kolom *SCAR No.*; Rework = kolom *No. Doc*; FTQ dan Red Tag = format file yang sama dengan impor, dicocokkan lewat kolom yang dipakai pengecekan data ganda saat impor (FTQ: tanggal, model, family, PN, shift, problem, desc, area, qty; Red Tag: tanggal, part number, reason, qty). Baris yang tadinya disembunyikan oleh Hapus Data ikut dimunculkan. Tombol **Tampilkan Semua Data** di banner biru membatalkannya.
+
+## Data Table: urutkan & data ganda
+- **Red Tag**: pilihan *Urutkan* — Status Close dulu / Rework dulu / Belum rework dulu / Data ganda dulu, plus centang *Hanya data ganda*. Data ganda = **Part Number yang sama**. Pada *Data ganda dulu*, baris dengan Part Number yang sama dikelompokkan berdampingan dan diurut dari tanggal terbaru ke terlama (tanpa kolom tambahan).
+- **FTQ**: pilihan *Urutkan* — Default atau Qty terbanyak dulu.
+
+## Tema, menu, dan pengaturan
+- **🌙 Gelap / ☀ Terang**: tombol ada di bar atas semua halaman dan di halaman login. Pilihan tersimpan di browser (`qc_theme`). File: `css/mode.css`, `css/js/theme.js`.
+- **Menu transparan (kaca)**: halaman menu memakai latar foto + kartu kaca buram. Taruh foto pabrik di `assets/menu-bg.jpg` (tanpa file itu dipakai latar gradasi).
+- **Menu ⋮ (titik tiga, kanan atas)**: Profil & hak akses, Input Data, Dashboard, Export / Import (sesuai role), Pengaturan, Logout.
+- **Pengaturan**: tema, ukuran teks, dan tombol menampilkan kembali data yang disembunyikan lewat Hapus Data.

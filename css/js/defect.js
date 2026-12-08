@@ -450,15 +450,8 @@
     autoCamera();
   });
 
-  /* ---------- logout: ingatkan bila masih ada antrean ---------- */
-  const lo = $('#btn-logout');
-  if (lo) {
-    const nl = lo.cloneNode(true); lo.replaceWith(nl);
-    nl.addEventListener('click', () => {
-      if (pendingN && !confirm('Masih ada ' + pendingN + ' defect belum terkirim. Logout tetap menyimpannya di tablet, tetapi baru terkirim setelah login ulang saat online. Lanjut logout?')) return;
-      logout();
-    });
-  }
+  /* ---------- logout (lewat menu ⋮): ingatkan bila masih ada antrean ---------- */
+  window.qcLogoutGuard = () => !(pendingN && !confirm('Masih ada ' + pendingN + ' defect belum terkirim. Logout tetap menyimpannya di tablet, tetapi baru terkirim setelah login ulang saat online. Lanjut logout?'));
 
   /* ---------- mulai ---------- */
   const autoBox = $('#df-auto');

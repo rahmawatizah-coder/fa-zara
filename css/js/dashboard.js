@@ -25,6 +25,9 @@
     }
     return { rows: out, error: null };
   }
+  let onlyKeys = null, onlyKeyFn = null, onlyInfo = null;   // tampilkan HANYA baris yang ada di file Excel yang dipilih (onlyInfo = {name, shown, missing})
+  const normNo = v => String(v == null ? '' : v).trim().toUpperCase();
+  let tblSort = '', dupOnly = false;   // urutan & filter 'hanya data ganda' khusus Data Table
   let fullRows = [];        // seluruh data dari database (termasuk yang disembunyikan) — dipakai agar filter bisa memilih & memulihkan data lama
   let cleared = false;      // true = tampilan sedang dikosongkan lewat tombol Hapus Data (database TIDAK disentuh)
   // id baris yang disembunyikan lewat Hapus Data. Disimpan di browser (per menu) supaya tetap berlaku saat pindah menu / muat ulang halaman.
@@ -118,6 +121,12 @@
     .tbl-rt .c-qty,.rt-sec .c-qty,.rt-dsec .c-qty,.tbl-rt .c-qtyrework,.rt-sec .c-qtyrework,.rt-dsec .c-qtyrework{width:54px;min-width:54px;max-width:60px;padding-left:6px;padding-right:6px;font-size:12.5px}
     .tbl-rt .c-reason,.rt-sec .c-reason,.rt-dsec .c-reason{width:104px;min-width:104px;max-width:120px;padding-left:6px;padding-right:6px;font-size:12.5px;white-space:normal;overflow-wrap:break-word}
     .tbl-rt .c-remarks,.rt-sec .c-remarks,.rt-dsec .c-remarks{width:112px;min-width:112px;max-width:130px;padding-left:6px;padding-right:6px;font-size:12.5px;white-space:normal;overflow-wrap:break-word}
+    .tsort{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:500;color:var(--muted)}
+    .tsort select{height:34px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;color:var(--ink,#1f2937);background:#fff}
+    .tsort label{display:flex;align-items:center;gap:6px}
+    .tsort .tdupinfo{color:#B42318;font-weight:600}
+    .dup-badge{display:inline-block;background:#FDECEC;color:#B42318;border:1px solid #F5C2C0;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700;white-space:nowrap}
+    .tbl-rt .c-_dup{width:60px;min-width:60px;text-align:center;padding-left:6px;padding-right:6px}
     /* SCAR: kolom Harness, P/N, Problem Description, Detail Root Cause, Action Plan dikecilkan */
     .tbl-scar th{white-space:normal;line-height:1.2;vertical-align:bottom;padding-left:8px;padding-right:8px}
     .tbl-scar td{padding-left:8px;padding-right:8px;font-size:13px}
@@ -289,6 +298,48 @@
     render();
     toast(ids.size.toLocaleString('id-ID') + ' baris ' + cfg.name + ' dikosongkan dari tampilan (sesuai filter). Data di database tetap aman — klik "Tampilkan Data Lama" untuk memunculkannya lagi.');
   }
+
+  // Pilih file Excel -> dashboard HANYA menampilkan baris yang ada di file itu (diambil dari database, tidak upload ulang).
+  // SCAR & Rework: dicocokkan lewat nomor (SCAR No. / No. Doc). FTQ & Red Tag: dicocokkan lewat kolom yang sama dengan pengecekan data ganda saat impor.
+  async function readKeysFromFile(file) {
+    if (!window.XLSX) throw new Error('Library Excel (SheetJS) tidak termuat. Cek koneksi internet lalu muat ulang halaman.');
+    const api = window.FtqImportAPI;
+    if (mod === 'ftq' || mod === 'rt') {
+      if (!api) throw new Error('Modul impor Excel belum termuat. Muat ulang halaman.');
+      const sheets = await api.readWorkbook(file, () => {});
+      const p = api.parseModule(mod, cfg.fields, sheets, cfg.xl);
+      const fn = mod === 'ftq' ? api.keyOf : api.rtKey;
+      return { fn, keys: [...new Set(p.rows.map(fn))] };
+    }
+    const hd = (cfg.xl.find(e => e[0] === 'no') || [])[1];   // 'SCAR No.' / 'No. Doc'
+    if (!hd) throw new Error('Menu ini belum mendukung pencocokan dari file.');
+    const wb = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+    const want = String(hd).replace(/\s+/g, '').toLowerCase();
+    for (const sn of wb.SheetNames) {
+      const aoa = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '' });
+      for (let i = 0; i < Math.min(aoa.length, 15); i++) {
+        const j = aoa[i].findIndex(c => String(c).replace(/\s+/g, '').toLowerCase() === want);
+        if (j >= 0) return { fn: r => normNo(r.no), keys: [...new Set(aoa.slice(i + 1).map(r => normNo(r[j])).filter(Boolean))] };
+      }
+    }
+    throw new Error('Kolom "' + hd + '" tidak ditemukan di file ini.');
+  }
+  async function showOnlyFromFile(file) {
+    let rk;
+    try { rk = await readKeysFromFile(file); } catch (e) { toast(e.message || String(e), true); return; }
+    if (!rk.keys.length) { toast('Tidak ada data yang bisa dibaca dari file ini.', true); return; }
+    onlyKeys = new Set(rk.keys); onlyKeyFn = rk.fn;
+    await reload(true);
+    const found = fullRows.filter(r => onlyKeys.has(onlyKeyFn(r)));
+    const foundKeys = new Set(found.map(onlyKeyFn));
+    found.forEach(r => hidden.delete(String(r._id)));     // yang cocok dimunculkan walau tadinya disembunyikan
+    hiddenCount = hidden.size; cleared = hidden.size > 0; saveHidden();
+    onlyInfo = { name: file.name, shown: found.length, missing: rk.keys.length - foundKeys.size };
+    Object.keys(st).forEach(k => delete st[k]);            // kosongkan filter lain agar semua data dari file terlihat
+    await reload(true);
+    toast(found.length.toLocaleString('id-ID') + ' data ' + cfg.name + ' dari file ditemukan di database dan ditampilkan.' + (onlyInfo.missing ? ' ' + onlyInfo.missing.toLocaleString('id-ID') + ' data di file tidak ada di database.' : ''));
+  }
+  function showAllAgain() { onlyKeys = null; onlyKeyFn = null; onlyInfo = null; render(); }
 
   // Tampilkan kembali data lama yang tersimpan di database SESUAI FILTER yang sedang aktif
   // (tanpa filter = semua data lama). Baris di luar filter tetap tersembunyi.
@@ -514,6 +565,7 @@
 
   // Apakah baris cocok dengan filter yang sedang aktif (dipakai tampilan tabel DAN pemulihan data lama)
   function matchFilter(r) {
+    if (onlyKeys && !onlyKeys.has(onlyKeyFn(r))) return false;   // mode 'hanya data dari file'
     if (cfg.board) {
       const ys = new Set(st.years || []);
       return (!st.iFrom || r.date >= st.iFrom) && (!st.iTo || r.date <= st.iTo) &&
@@ -543,6 +595,39 @@
     const rows = sortRows(all).filter(matchFilter);
 
     decorate(rows);
+
+    // ----- Data Table: identifikasi data ganda (Red Tag) & urutan -----
+    // Data ganda Red Tag = Part Number yang sama (beda tanggal / reason / qty tetap dihitung ganda)
+    const nk = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
+    const dupKey = r => nk(r.pn);
+    let dupGroups = 0, dupRows = 0;
+    if (mod === 'rt') {
+      const cnt = new Map(); all.forEach(r => { const k = dupKey(r); if (k) cnt.set(k, (cnt.get(k) || 0) + 1); });
+      rows.forEach(r => { const c = cnt.get(dupKey(r)); r._dup = c > 1 ? '×' + c : ''; });
+      const seenK = new Set(); rows.forEach(r => { if (r._dup) { dupRows++; seenK.add(dupKey(r)); } }); dupGroups = seenK.size;
+    }
+    let tblRows = rows;
+    if (mod === 'rt' && dupOnly) tblRows = tblRows.filter(r => r._dup);
+    const ordMap = { close: { Close: 0, Rework: 1, Open: 2 }, rework: { Rework: 0, Close: 1, Open: 2 }, open: { Open: 0, Rework: 1, Close: 2 } };
+    if (mod === 'rt' && ordMap[tblSort]) tblRows = tblRows.slice().sort((a, b) => ordMap[tblSort][rtStatus(a)] - ordMap[tblSort][rtStatus(b)]);   // stabil: di dalam tiap status tetap terbaru dulu
+    else if (mod === 'rt' && tblSort === 'dup') {
+      // Part Number yang sama dikelompokkan berdampingan; di dalam kelompok urut dari tanggal input terbaru ke terlama.
+      // Kelompok ganda di atas (kelompok dengan tanggal terbaru lebih dulu), baris non-ganda di bawah dengan urutan semula.
+      const newer = (a, b) => String(b.date || '').localeCompare(String(a.date || '')) || String(b._ca || '').localeCompare(String(a._ca || '')) || (Number(b._id) || 0) - (Number(a._id) || 0);
+      const top = new Map(); rows.forEach(r => { if (r._dup) { const k = dupKey(r), d = String(r.date || ''); if (!top.has(k) || d > top.get(k)) top.set(k, d); } });
+      tblRows = tblRows.slice().sort((a, b) => {
+        if (!!a._dup !== !!b._dup) return a._dup ? -1 : 1;
+        if (!a._dup) return 0;
+        const ka = dupKey(a), kb = dupKey(b);
+        return ka === kb ? newer(a, b) : top.get(kb).localeCompare(top.get(ka)) || ka.localeCompare(kb);
+      });
+    }
+    else if (mod === 'ftq' && tblSort === 'qty') tblRows = tblRows.slice().sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0));   // qty terbanyak dulu; qty sama tetap terbaru dulu
+    if (tblRows !== rows) tblRows.forEach((r, i) => { r._no = i + 1; });
+    const sortOpts = mod === 'rt'
+      ? [['', 'Terbaru (default)'], ['close', 'Status: Close dulu'], ['rework', 'Status: Rework dulu'], ['open', 'Status: Belum rework dulu'], ['dup', 'Data ganda dulu']]
+      : mod === 'ftq' ? [['', 'Default'], ['qty', 'Qty terbanyak dulu']] : null;
+    const sortCtl = sortOpts ? `<span class="tsort"><label>Urutkan <select id="t-sort">${sortOpts.map(([v, t]) => `<option value="${v}" ${v === tblSort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${mod === 'rt' ? `<label><input type="checkbox" id="t-dup" ${dupOnly ? 'checked' : ''}> Hanya data ganda</label><span class="tdupinfo">${dupRows ? dupGroups.toLocaleString('id-ID') + ' kelompok ganda · ' + dupRows.toLocaleString('id-ID') + ' baris' : 'tidak ada data ganda'}</span>` : ''}</span>` : '';
     // Red Tag: filter tanggal/bulan/tahun berlaku untuk TANGGAL FILE *atau* HARI DATA DIUBAH (mis. data 2 hari lalu yang diedit hari ini tetap
     // muncul saat filter "Hari Ini"). Dipakai untuk Red Tag Terbaru, Status Rework, dan Daftar Close & Rework; kartu total & Data Table tetap menurut tanggal file.
     let rowsExt = rows, kpiRows = rows, kpiUpto = '', kpiOpen = null;
@@ -652,8 +737,9 @@
     app.innerHTML = topbar(cfg.name + ' Dashboard', nav) + `<div class="page">
       <div class="filters"${board ? ' style="grid-template-columns:1fr;padding:12px 20px"' : ''}>
         ${board ? '' : filterCells}
-        <div class="btnrow${user.role === 'input' || board ? ' wide' : ''}"><button class="btn" id="f-reset">Reset Filter</button><button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${cleared ? '<button class="btn" id="f-showold2" title="Tampilkan kembali data lama sesuai filter yang aktif">👁 Data Lama</button>' : ''}${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button>' : ''}</div>
+        <div class="btnrow${user.role === 'input' || board ? ' wide' : ''}"><button class="btn" id="f-reset">Reset Filter</button><button class="btn" id="f-fromfile" title="Tampilkan hanya data yang ada di file Excel (data diambil dari database, tidak upload ulang)">📄 Tampilkan dari File</button><input type="file" id="f-fromfile-in" accept=".xlsx,.xls,.csv" hidden><button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${cleared ? '<button class="btn" id="f-showold2" title="Tampilkan kembali data lama sesuai filter yang aktif">👁 Data Lama</button>' : ''}${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button>' : ''}</div>
       </div>
+      ${onlyKeys && onlyInfo ? `<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Hanya menampilkan <b>${onlyInfo.shown.toLocaleString('id-ID')}</b> data dari file <b>${esc(onlyInfo.name)}</b>${onlyInfo.missing ? ` (${onlyInfo.missing.toLocaleString('id-ID')} data di file tidak ditemukan di database)` : ''}. <button type="button" class="btn" id="f-onlyoff" style="margin-left:8px;padding:4px 12px">Tampilkan Semua Data</button></div>` : ''}
       ${cleared ? `<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis. <button type="button" class="btn" id="f-showold" style="margin-left:8px;padding:4px 12px">👁 Tampilkan Data Lama (sesuai filter)</button></div>` : ''}
       ${kpiUpto ? `<div class="new-note" style="margin-right:8px;background:#FFF4E5;border-color:#F3D3A5;color:#8A5A12"><i style="background:#CD7925"></i>Kartu total = kumulatif sampai ${fmtDate(kpiUpto)}, hanya yang BELUM close (${kpiRows.length} red tag) · klik kartu untuk melihat daftarnya</div>` : ''}
       ${updCount ? `<div class="new-note upd-note" style="margin-right:8px"><i></i>Baris biru = diperbarui oleh Engineering, 2 hari terakhir (${updCount} baris)</div>` : ''}
@@ -673,10 +759,13 @@
         <div class="chart"><h4>Tren per Bulan</h4><div class="gbox"><canvas id="g-trend"></canvas></div></div>
         <div class="chart"><h4>${esc(cfg.pie ? cfg.pie.t : 'Komposisi — ' + cfg.charts[0].t)}</h4><div class="pie-wrap col"><div class="gbox"><canvas id="g-pie"></canvas></div><div class="pie-legend dscroll" id="g-pie-lg"></div></div></div>
       </div>`}`}
-      <div class="tbl-card tbl-${mod}"><div class="head">Data Table (${rows.length} baris)<small>geser / drag tabel (atas-bawah & kiri-kanan) untuk melihat semua data</small>${canDelete() ? '<button type="button" class="btn danger" id="f-delsel" disabled>Hapus Terpilih (0)</button>' : ''}</div>${renderTable(tblCfg, rows, canDelete() ? { select: true, edit: true } : undefined)}</div>
+      <div class="tbl-card tbl-${mod}"><div class="head">Data Table (${tblRows.length} baris)<small>geser / drag tabel (atas-bawah & kiri-kanan) untuk melihat semua data</small>${sortCtl}${canDelete() ? '<button type="button" class="btn danger" id="f-delsel" disabled>Hapus Terpilih (0)</button>' : ''}</div>${renderTable(tblCfg, tblRows, canDelete() ? { select: true, edit: true } : undefined)}</div>
     </div>`;
 
     bindCommon();
+    { const ts = $('#t-sort'), td = $('#t-dup');
+      if (ts) ts.addEventListener('change', () => { tblSort = ts.value; render(); });
+      if (td) td.addEventListener('change', () => { dupOnly = td.checked; render(); }); }
     app.querySelectorAll('[data-dq]').forEach(b => b.addEventListener('click', () => {
       const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
       const now = new Date(), q = b.dataset.dq;
@@ -701,6 +790,9 @@
     if (rs) rs.addEventListener('change', () => { st.rtDate = rs.value; render(); });
     app.querySelectorAll('.t3-card').forEach(b => b.addEventListener('click', () => showTopDetail(b.dataset.name, Number(b.dataset.rank), rows)));
     app.querySelectorAll('select[data-f]').forEach(s => s.addEventListener('change', () => { st[s.dataset.f] = s.value; render(); }));
+    { const fb = $('#f-fromfile'), fi = $('#f-fromfile-in');
+      if (fb && fi) { fb.addEventListener('click', () => fi.click()); fi.addEventListener('change', () => { const f = fi.files[0]; fi.value = ''; if (f) showOnlyFromFile(f); }); }
+      const off = $('#f-onlyoff'); if (off) off.addEventListener('click', showAllAgain); }
     $('#f-reset').addEventListener('click', () => { Object.keys(st).forEach(k => delete st[k]); render(); });
     $('#f-refresh').addEventListener('click', onRefreshClick);
     ['#f-showold', '#f-showold2'].forEach(q => { const b = $(q); if (b) b.addEventListener('click', showOldData); });
@@ -760,6 +852,7 @@
       });
     });
   }
+  window.addEventListener('qc-theme', () => { try { render(); } catch (e) { /* belum siap */ } });   // grafik ikut berganti warna saat tema berubah
   let frzT;
   window.addEventListener('resize', () => { clearTimeout(frzT); frzT = setTimeout(() => freezeCols(document), 150); });
 
@@ -1030,8 +1123,9 @@
     gcharts.forEach(c => c.destroy());
     gcharts = [];
     if (!window.Chart) { app.querySelectorAll('.board canvas').forEach(c => { c.parentElement.innerHTML = '<div class="empty">Chart.js tidak termuat.</div>'; }); return; }
-    Chart.defaults.color = '#4b5563';
-    Chart.defaults.borderColor = '#eceff3';
+    const dk = document.documentElement.getAttribute('data-theme') === 'dark';
+    Chart.defaults.color = dk ? '#c3cad5' : '#4b5563';
+    Chart.defaults.borderColor = dk ? '#2e3642' : '#eceff3';
     Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
     const BL = '(blank)';
     const count = fn => { const m = new Map(); rows.forEach(r => { const k = fn(r) || BL; m.set(k, (m.get(k) || 0) + 1); }); return [...m.entries()]; };
@@ -1135,8 +1229,9 @@
       return;
     }
 
-    Chart.defaults.color = '#4b5563';
-    Chart.defaults.borderColor = '#eceff3';
+    const dk = document.documentElement.getAttribute('data-theme') === 'dark';
+    Chart.defaults.color = dk ? '#c3cad5' : '#4b5563';
+    Chart.defaults.borderColor = dk ? '#2e3642' : '#eceff3';
     Chart.defaults.font.family = 'Inter, system-ui, sans-serif';
 
     const c0 = cfg.charts[0];
@@ -1247,5 +1342,10 @@
   // Tampilan awal sambil memuat data
   app.innerHTML = topbar(cfg.name + ' Dashboard', nav) + '<div class="page"><div class="empty" style="padding:40px">Memuat data...</div></div>';
   bindCommon();
-  refresh();
+  refresh().then(() => {                                   // dari menu ⋮ → Export / Import modul ini
+    const act = /^#(export|import)$/.exec(location.hash);
+    if (!act) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    setTimeout(() => { const b = $('#f-' + act[1]); if (b) b.click(); }, 700);   // beri waktu modul impor/ekspor memasang tombolnya
+  });
 })();

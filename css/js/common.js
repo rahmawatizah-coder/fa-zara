@@ -240,9 +240,9 @@ function topbar(crumb, navBtn) {
     <div class="right">
       ${crumb ? `<button class="btn" data-href="${PAGE_MENU}">← Menu</button>` : ''}
       ${navBtn ? `<button class="btn" data-href="${navBtn.href}">${navBtn.label}</button>` : ''}
-      <div class="user"><div class="avatar">${esc(ini)}</div>
-        <div><div class="n">${esc(u.name)}</div><div class="r">${ROLE_LABEL[u.role]}</div></div></div>
-      <button class="btn" id="btn-logout">Logout</button>
+      ${window.QCTheme ? QCTheme.btnHTML() : ''}
+      <div class="user"><div class="avatar" data-qk style="cursor:pointer" title="${esc(u.name)} · ${esc(ROLE_LABEL[u.role] || u.role)}">${esc(ini)}</div></div>
+      <button type="button" class="btn qk-btn" data-qk title="Menu lainnya" aria-label="Menu lainnya">⋮</button>
     </div></div>`;
 }
 function bindCommon() {
@@ -270,6 +270,7 @@ function renderTable(cfg, rows, opts) {
       const q = Number(r.qty) || 0, d = r._rwq || 0, nd = (r._rwdocs || []).length, ok = d > 0 || nd > 0, cls = ok ? 'rw-done' : 'rw-none';   // ada data rework (catatan atau dokumen file upload) = sudah dirework
       return `<td><button type="button" class="rw-btn ${cls}" data-rw="${esc(r._id)}" title="Klik untuk melihat detail rework">${d > 0 ? 'Sudah dirework (' + d + '/' + q + ')' : nd > 0 ? 'Sudah dirework (' + nd + ' dok)' : 'Belum dirework'} ›</button></td>`;
     }
+    if (c.t === 'dup') return `<td class="c-${esc(c.k)}">${v ? `<span class="dup-badge" title="Data ganda: Part Number yang sama muncul di ${esc(String(v).slice(1))} baris">${esc(v)}</span>` : ''}</td>`;
     if (c.t === 'badge') return `<td class="c-${esc(c.k)}">${badge(v)}</td>`;
     if (c.t === 'date' || c.t === 'num') return `<td class="mono c-${esc(c.k)}">${esc(v)}</td>`;
     return `<td class="c-${esc(c.k)}">${esc(v)}</td>`;
@@ -649,7 +650,7 @@ function initLogin() {
 
   function render() {
     const acc = ACCOUNTS[role];
-    app.innerHTML = `<div class="login-wrap"><div class="login-card">
+    app.innerHTML = `<div class="login-theme">${window.QCTheme ? QCTheme.btnHTML() : ''}</div><div class="login-wrap"><div class="login-card">
       <div class="shield">${shieldSVG}</div>
       <h1>QUALITY CONTROL FA</h1><div class="sub">Universe of Quality</div>
       <div class="field"><label class="lbl">Username / ID</label>
@@ -732,14 +733,25 @@ function initLogin() {
 function initMenu() {
   const u = requireLogin();
   if (!u) return;
+  document.body.classList.add('menu-glass');
   const canInput = PERM[u.role].input;
-  $('#app').innerHTML = topbar('', null) + `<div class="page">
-    <h2 class="welcome">Welcome, ${esc(u.name)}</h2>
-    <p class="sub">Pilih modul. Setiap modul punya form Data Input dan Dashboard sendiri.</p>
-    <style>.cards.menu2{grid-template-columns:repeat(2,1fr)} .cards.menu2 .mod.wide{grid-column:1/-1} @media(max-width:700px){.cards.menu2{grid-template-columns:1fr}}</style>
-    <div class="cards menu2">${['ftq', 'scar', 'rt', 'rw'].filter(m => MODULES[m]).map(m => `<div class="mod"><h3>${MODULES[m].name}</h3><p>${MODULES[m].desc}</p>
-      <div class="acts">${canInput ? `<button class="btn accent" data-href="${pageInput(m)}">Data Input</button>` : ''}<button class="btn" data-href="${pageDash(m)}">Dashboard</button></div></div>`).join('')}
-</div>`;
+  const ICON = {
+    ftq: '<path d="M6 4h12a1 1 0 0 1 1 1v15a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M9 2.5h6V6H9z"/><path d="m9 14 2 2 4-4"/>',
+    scar: '<path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4"/><path d="M12 17.2v.3"/>',
+    rt: '<path d="M3 12V4h8l10 10-8 8L3 12z"/><circle cx="7.5" cy="8.5" r="1.2"/>',
+    rw: '<path d="M20 11a8 8 0 0 0-14-4"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14 4"/><path d="M20 20v-4h-4"/>'
+  };
+  const mods = ['ftq', 'scar', 'rt', 'rw'].filter(m => MODULES[m]);
+  $('#app').innerHTML = topbar('', null) + `<div class="glass-page">
+    <h1 class="gp-title">QUALITY CONTROL FA PORTAL</h1>
+    <p class="gp-sub">Welcome, ${esc(u.name)} — pilih modul dengan benar</p>
+    <div class="gp-grid">${mods.map(m => `<div class="gp-tile">
+      <svg viewBox="0 0 24 24" class="gp-ico" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICON[m] || ''}</svg>
+      <h3>${MODULES[m].name}</h3><p>${MODULES[m].desc}</p>
+      <div class="gp-acts">${canInput ? `<button class="gp-btn" data-href="${pageInput(m)}">Data Input</button>` : ''}<button class="gp-btn main" data-href="${pageDash(m)}">Dashboard</button></div></div>`).join('')}
+    </div>
+    <div class="gp-foot">© 2026 Quality Control FA · Universe of Quality</div>
+  </div>`;
   bindCommon();
 }
 
@@ -767,4 +779,122 @@ function initMenu() {
     td.classList.add('cell-pick');
     table.querySelectorAll('tr').forEach(r => { const c = r.cells[idx]; if (c) c.classList.add('col-pick'); });
   });
+})();
+
+/* ---------- MENU ⋮ (titik tiga, kanan atas) + PENGATURAN ----------
+   Isi: profil & hak akses, Input Data, Dashboard, Export / Import (sesuai role), Pengaturan, Logout. */
+(function () {
+  let pop = null;
+  const E = v => String(v == null ? '' : v).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const mods = () => ['ftq', 'scar', 'rt', 'rw'].filter(m => typeof MODULES !== 'undefined' && MODULES[m]);
+
+  function closeMenu() {
+    if (pop) { pop.remove(); pop = null; }
+    document.removeEventListener('mousedown', onDoc, true);
+    document.removeEventListener('keydown', onKey, true);
+  }
+  const onDoc = e => { if (pop && !pop.contains(e.target) && !e.target.closest('[data-qk]')) closeMenu(); };
+  const onKey = e => { if (e.key === 'Escape') closeMenu(); };
+
+  function openMenu(btn) {
+    if (pop) { closeMenu(); return; }
+    const u = getUser(); if (!u) return;
+    const p = PERM[u.role] || {};
+    const canImp = u.role === 'input';
+    const words = String(u.name || '').trim().split(/\s+/).filter(Boolean);
+    const ini = (words.length > 1 ? words[0][0] + words[1][0] : (words[0] || '??').replace(/[^A-Za-z0-9]/g, '').slice(0, 2)).toUpperCase() || '??';
+    const onDash = !!document.querySelector('#f-export, #f-import');
+    const perm = [['Input data', p.input], ['Export', p.export], ['Import', canImp], ['Hapus data', canImp]]
+      .map(([t, ok]) => `<span class="${ok ? 'ok' : 'no'}">${ok ? '✓' : '✕'} ${t}</span>`).join('');
+    const links = (pageFn, hash) => mods().map(m => `<button type="button" class="qk-sub-item" data-qk-go="${pageFn(m)}${hash || ''}">${E(MODULES[m].name)}</button>`).join('');
+    const eiRows = mods().map(m => `<div class="qk-ei"><span>${E(MODULES[m].name)}</span>
+        ${p.export ? `<button type="button" data-qk-go="${pageDash(m)}#export">Export</button>` : ''}${canImp ? `<button type="button" data-qk-go="${pageDash(m)}#import">Import</button>` : ''}</div>`).join('');
+    const group = (id, ico, label, inner) => `<button type="button" class="qk-item" data-qk-grp="${id}"><span class="ic">${ico}</span>${label}<i>▸</i></button><div class="qk-sub" data-qk-sub="${id}" hidden>${inner}</div>`;
+
+    pop = document.createElement('div');
+    pop.className = 'qk-menu';
+    pop.setAttribute('role', 'menu');
+    pop.innerHTML = `
+      <div class="qk-prof"><div class="avatar">${E(ini)}</div><div><b>${E(u.name)}</b><span>${E(ROLE_LABEL[u.role] || u.role)}</span></div></div>
+      <div class="qk-perm">${perm}</div>
+      <div class="qk-hr"></div>
+      ${p.input ? group('input', '📝', 'Input Data', links(pageInput)) : ''}
+      ${group('dash', '📊', 'Dashboard', links(pageDash))}
+      ${(p.export || canImp) ? (onDash
+        ? `<div class="qk-label">Export / Import (halaman ini)</div>
+           ${p.export && document.querySelector('#f-export') ? '<button type="button" class="qk-item" data-qk-click="#f-export"><span class="ic">⬇</span>Export Excel</button>' : ''}
+           ${canImp && document.querySelector('#f-import') ? '<button type="button" class="qk-item" data-qk-click="#f-import"><span class="ic">⬆</span>Import Excel</button>' : ''}`
+        : group('ei', '⇅', 'Export / Import', eiRows)) : ''}
+      <div class="qk-hr"></div>
+      <button type="button" class="qk-item" data-qk-act="settings"><span class="ic">⚙</span>Pengaturan</button>
+      <button type="button" class="qk-item danger" data-qk-act="logout"><span class="ic">⏻</span>Logout</button>`;
+    document.body.appendChild(pop);
+    const r = btn.getBoundingClientRect();
+    pop.style.top = (r.bottom + 8) + 'px';
+    pop.style.right = Math.max(8, document.documentElement.clientWidth - r.right) + 'px';
+
+    pop.addEventListener('click', e => {
+      const g = e.target.closest('[data-qk-grp]');
+      if (g) {
+        const sub = pop.querySelector('[data-qk-sub="' + g.dataset.qkGrp + '"]');
+        const open = sub.hidden; sub.hidden = !open; g.classList.toggle('open', open);
+        return;
+      }
+      const go = e.target.closest('[data-qk-go]');
+      if (go) { location.href = go.dataset.qkGo; return; }
+      const ck = e.target.closest('[data-qk-click]');
+      if (ck) { const t = document.querySelector(ck.dataset.qkClick); closeMenu(); if (t) t.click(); return; }
+      const act = e.target.closest('[data-qk-act]');
+      if (act) { closeMenu(); if (act.dataset.qkAct === 'settings') openSettings(); else if (!window.qcLogoutGuard || window.qcLogoutGuard()) logout(); }
+    });
+    setTimeout(() => {
+      document.addEventListener('mousedown', onDoc, true);
+      document.addEventListener('keydown', onKey, true);
+    }, 0);
+  }
+
+  function hiddenInfo() {
+    const out = [];
+    try {
+      Object.keys(localStorage).filter(k => k.indexOf('qc_hidden_') === 0).forEach(k => {
+        const n = (JSON.parse(localStorage.getItem(k)) || []).length, m = k.slice(10);
+        if (n) out.push({ key: k, name: (MODULES[m] && MODULES[m].name) || m, n });
+      });
+    } catch (e) { /* abaikan */ }
+    return out;
+  }
+
+  function openSettings() {
+    const th = QCTheme.get(), z = QCTheme.getZoom();
+    const hid = hiddenInfo();
+    const ov = document.createElement('div');
+    ov.className = 'qs-overlay';
+    const seg = (name, opts, cur) => `<div class="qs-seg">${opts.map(([v, t]) => `<button type="button" class="${String(v) === String(cur) ? 'on' : ''}" data-qs-${name}="${v}">${t}</button>`).join('')}</div>`;
+    ov.innerHTML = `<div class="qs-box" role="dialog" aria-label="Pengaturan">
+      <h3>⚙ Pengaturan</h3>
+      <div class="qs-row"><div><b>Tema</b><small>Mode terang atau gelap</small></div>${seg('theme', [['light', '☀ Terang'], ['dark', '🌙 Gelap']], th)}</div>
+      <div class="qs-row"><div><b>Ukuran teks</b><small>Memperbesar seluruh tampilan</small></div>${seg('zoom', [[1, 'Normal'], [1.1, 'Besar'], [1.25, 'Lebih besar']], z)}</div>
+      <div class="qs-row col"><div><b>Data yang disembunyikan</b><small>Dari tombol Hapus Data di dashboard (database tidak berubah)</small></div>
+        <div id="qs-hid">${hid.length ? hid.map(h => `<div class="qs-hid"><span>${E(h.name)}</span><b>${h.n.toLocaleString('id-ID')} baris</b></div>`).join('') + '<button type="button" class="btn" data-qs-showall>Tampilkan kembali semua</button>' : '<span class="qs-none">Tidak ada data yang disembunyikan.</span>'}</div></div>
+      <div class="qs-foot"><button type="button" class="btn accent" data-qs-close>Selesai</button></div>
+    </div>`;
+    document.body.appendChild(ov);
+    const close = () => { ov.remove(); document.removeEventListener('keydown', esc, true); };
+    const esc = e => { if (e.key === 'Escape') close(); };
+    document.addEventListener('keydown', esc, true);
+    ov.addEventListener('click', e => {
+      if (e.target === ov || e.target.closest('[data-qs-close]')) { close(); return; }
+      const t = e.target.closest('[data-qs-theme]'), zb = e.target.closest('[data-qs-zoom]');
+      if (t) { QCTheme.set(t.dataset.qsTheme); ov.querySelectorAll('[data-qs-theme]').forEach(b => b.classList.toggle('on', b === t)); }
+      if (zb) { QCTheme.setZoom(parseFloat(zb.dataset.qsZoom)); ov.querySelectorAll('[data-qs-zoom]').forEach(b => b.classList.toggle('on', b === zb)); }
+      if (e.target.closest('[data-qs-showall]')) {
+        hiddenInfo().forEach(h => localStorage.removeItem(h.key));
+        ov.querySelector('#qs-hid').innerHTML = '<span class="qs-none">Semua data akan tampil kembali. Memuat ulang…</span>';
+        setTimeout(() => location.reload(), 600);
+      }
+    });
+  }
+
+  document.addEventListener('click', e => { const b = e.target.closest('[data-qk]'); if (b) openMenu(b); });
+  window.openSettings = openSettings;
 })();
