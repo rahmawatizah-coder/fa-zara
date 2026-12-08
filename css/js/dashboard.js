@@ -27,6 +27,7 @@
   }
   let onlyKeys = null, onlyKeyFn = null, onlyInfo = null;   // tampilkan HANYA baris yang ada di file Excel yang dipilih (onlyInfo = {name, shown, missing})
   const normNo = v => String(v == null ? '' : v).trim().toUpperCase();
+  let maxNoteOpen = false;   // keterangan filter batas defect: tertutup (hanya tanda panah) sampai panah diklik
   let tblSort = '', dupOnly = false;   // urutan & filter 'hanya data ganda' khusus Data Table
   let fullRows = [];        // seluruh data dari database (termasuk yang disembunyikan) — dipakai agar filter bisa memilih & memulihkan data lama
   let cleared = false;      // true = tampilan sedang dikosongkan lewat tombol Hapus Data (database TIDAK disentuh)
@@ -53,6 +54,11 @@
     .filters .btnrow.wide .btn,.filters .btnrow.wide #f-clear{flex:0 0 auto;white-space:nowrap;padding:0 18px}
     .tbl-card .head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
     .tbl-card .head .btn{margin-left:auto;padding:6px 14px}
+    .bar-row.click{cursor:pointer;border-radius:6px}.bar-row.click:hover{background:var(--soft)}
+    .pie-legend div[data-ck]{cursor:pointer;border-radius:5px}.pie-legend div[data-ck]:hover{background:var(--soft)}
+    .mx-wrap{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px}.mx-wrap .clear-banner{margin:0;flex:1}
+    .mx-arrow{all:unset;cursor:pointer;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:17px;line-height:1;color:var(--muted);opacity:.35;flex:none}
+    .mx-arrow:hover{opacity:.85}
     .clear-banner{background:#FFF6D6;border:1px solid #F0D27A;color:#7A5A00;border-radius:10px;padding:12px 18px;margin-bottom:18px;font-size:13px}
     .cd-overlay{position:fixed;inset:0;background:rgba(31,41,55,.45);z-index:60;display:flex;align-items:center;justify-content:center;padding:16px}
     .cd-box{width:min(460px,100%);background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:26px 28px;box-shadow:0 12px 32px rgba(17,24,39,.18)}
@@ -563,8 +569,23 @@
     return latest + rtHistHTML(evs || []) + status;
   }
 
+  // FTQ — batas defect per hari: total qty defect dalam 1 hari untuk 1 kombinasi Model Harness + Family.
+  // Dihitung dari SELURUH data database (bukan hanya yang lolos filter lain), jadi angkanya tetap sama apa pun filter tanggalnya.
+  const gNorm = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
+  const grpKey = r => [String(r.date || '').slice(0, 10), gNorm(r.model), gNorm(r.family)].join('|');
+  let grpCache = { src: null, map: null };
+  function grpTotal(r) {
+    const src = fullRows.length ? fullRows : all;
+    if (grpCache.src !== src) {
+      const m = new Map(); src.forEach(x => { const k = grpKey(x); m.set(k, (m.get(k) || 0) + (Number(x.qty) || 0)); });
+      grpCache = { src, map: m };
+    }
+    return grpCache.map.get(grpKey(r)) || 0;
+  }
+
   // Apakah baris cocok dengan filter yang sedang aktif (dipakai tampilan tabel DAN pemulihan data lama)
-  function matchFilter(r) {
+  function matchFilter(r, ignoreMax) {
+    if (!ignoreMax && mod === 'ftq' && +st.maxDay > 0 && grpTotal(r) > +st.maxDay) return false;   // kelompok hari×model×family melebihi batas
     if (onlyKeys && !onlyKeys.has(onlyKeyFn(r))) return false;   // mode 'hanya data dari file'
     if (cfg.board) {
       const ys = new Set(st.years || []);
@@ -592,7 +613,7 @@
 
     const board = !!cfg.board;
     const yset = new Set(st.years || []);
-    const rows = sortRows(all).filter(matchFilter);
+    const rows = sortRows(all).filter(r => matchFilter(r));
 
     decorate(rows);
 
@@ -627,6 +648,13 @@
     const sortOpts = mod === 'rt'
       ? [['', 'Terbaru (default)'], ['close', 'Status: Close dulu'], ['rework', 'Status: Rework dulu'], ['open', 'Status: Belum rework dulu'], ['dup', 'Data ganda dulu']]
       : mod === 'ftq' ? [['', 'Default'], ['qty', 'Qty terbanyak dulu']] : null;
+    let maxNote = '';
+    if (mod === 'ftq' && +st.maxDay > 0) {
+      // Keterangan filter batas disembunyikan: hanya tanda panah kecil; klik panah untuk membuka keterangan + tombol Matikan Batas
+      const gAll = new Set(all.filter(r => matchFilter(r, true)).map(grpKey)), gShow = new Set(rows.map(grpKey));
+      const info = maxNoteOpen ? `<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Filter batas defect aktif: hanya hari dengan total defect <b>≤ ${+st.maxDay}</b> per Model Harness + Family. Tampil <b>${gShow.size.toLocaleString('id-ID')}</b> kelompok (hari × model × family)${gAll.size > gShow.size ? `, <b>${(gAll.size - gShow.size).toLocaleString('id-ID')}</b> kelompok disembunyikan karena melebihi batas` : ''}. <button type="button" class="btn" id="f-maxoff" style="margin-left:8px;padding:4px 12px">Matikan Batas</button></div>` : '';
+      maxNote = `<div class="mx-wrap"><button type="button" class="mx-arrow" id="f-maxtoggle" aria-label="">${maxNoteOpen ? '‹' : '›'}</button>${info}</div>`;
+    }
     const sortCtl = sortOpts ? `<span class="tsort"><label>Urutkan <select id="t-sort">${sortOpts.map(([v, t]) => `<option value="${v}" ${v === tblSort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${mod === 'rt' ? `<label><input type="checkbox" id="t-dup" ${dupOnly ? 'checked' : ''}> Hanya data ganda</label><span class="tdupinfo">${dupRows ? dupGroups.toLocaleString('id-ID') + ' kelompok ganda · ' + dupRows.toLocaleString('id-ID') + ' baris' : 'tidak ada data ganda'}</span>` : ''}</span>` : '';
     // Red Tag: filter tanggal/bulan/tahun berlaku untuk TANGGAL FILE *atau* HARI DATA DIUBAH (mis. data 2 hari lalu yang diedit hari ini tetap
     // muncul saat filter "Hari Ini"). Dipakai untuk Red Tag Terbaru, Status Rework, dan Daftar Close & Rework; kartu total & Data Table tetap menurut tanggal file.
@@ -693,10 +721,10 @@
         });
       });
       const arr = Object.entries(m).sort((a, b) => b[1] - a[1]);
-      if (c.pie) return `<div class="chart"><h4>${c.t}</h4>${arr.length ? `<div class="pie-wrap col"><div class="gbox"><canvas id="c-pie-${ci}"></canvas></div><div class="pie-legend dscroll" id="c-pie-${ci}-lg">${legendHTML(arr.map(e => e[0]), arr.map(e => e[1]))}</div></div>` : '<div class="empty">Tidak ada data</div>'}</div>`;
+      if (c.pie) return `<div class="chart"><h4>${c.t}</h4>${arr.length ? `<div class="pie-wrap col"><div class="gbox"><canvas id="c-pie-${ci}"></canvas></div><div class="pie-legend dscroll" id="c-pie-${ci}-lg">${legendHTML(arr.map(e => e[0]), arr.map(e => e[1]), cfg.top3 ? c.k : '')}</div></div>` : '<div class="empty">Tidak ada data</div>'}</div>`;
       const max = arr.length ? arr[0][1] : 1;
       const bars = arr.length
-        ? arr.map(([k, v], i) => `<div class="bar-row"><div class="lab" title="${esc(k)}">${esc(k)}</div>
+        ? arr.map(([k, v], i) => `<div class="bar-row${cfg.top3 ? ' click' : ''}"${cfg.top3 ? ` data-ck="${esc(c.k)}" data-cv="${esc(k)}"` : ''}><div class="lab" title="${esc(k)}">${esc(k)}</div>
             <div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%;background:${COLORS[i % COLORS.length]}"></div></div>
             <div class="num">${v}</div></div>`).join('')
         : '<div class="empty">Tidak ada data</div>';
@@ -706,6 +734,7 @@
     const filterCells = `<div><label>YEAR</label><select class="inp" data-f="year">${opt(years, st.year || '')}</select></div>
         <div><label>MONTH</label><select class="inp" data-f="month">${opt(monthOpts, st.month || '')}</select></div>
         ${cfg.filters.map((f, i) => `<div><label>${f.label.toUpperCase()}</label><select class="inp" data-f="${f.k}">${opt(fvals[i], st[f.k] || '')}</select></div>`).join('')}
+        ${mod === 'ftq' ? `<div class="f-max"><label title="Tampilkan hanya hari yang total defect-nya pada 1 Model Harness + Family tidak lebih dari angka ini. Kosongkan = tampilkan semua.">BATAS DEFECT / HARI / MODEL+FAMILY</label><input type="number" min="1" step="1" class="inp" data-b="maxDay" placeholder="mis. 5 (kosong = semua)" value="${esc(st.maxDay || '')}"></div>` : ''}
         <div class="f-dates"><div><label>DARI TANGGAL</label><input type="date" class="inp" data-b="dFrom" value="${esc(st.dFrom || '')}"></div>
           <div><label>SAMPAI TANGGAL</label><input type="date" class="inp" data-b="dTo" value="${esc(st.dTo || '')}"></div>
           <div class="f-quick"><button type="button" class="chip" data-dq="today">Hari Ini</button><button type="button" class="chip" data-dq="7">7 Hari</button><button type="button" class="chip" data-dq="30">30 Hari</button><button type="button" class="chip" data-dq="month">Bulan Ini</button><button type="button" class="chip" data-dq="clear">Semua Tanggal</button></div></div>`;
@@ -739,6 +768,7 @@
         ${board ? '' : filterCells}
         <div class="btnrow${user.role === 'input' || board ? ' wide' : ''}"><button class="btn" id="f-reset">Reset Filter</button><button class="btn" id="f-fromfile" title="Tampilkan hanya data yang ada di file Excel (data diambil dari database, tidak upload ulang)">📄 Tampilkan dari File</button><input type="file" id="f-fromfile-in" accept=".xlsx,.xls,.csv" hidden><button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${cleared ? '<button class="btn" id="f-showold2" title="Tampilkan kembali data lama sesuai filter yang aktif">👁 Data Lama</button>' : ''}${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button>' : ''}</div>
       </div>
+      ${maxNote}
       ${onlyKeys && onlyInfo ? `<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Hanya menampilkan <b>${onlyInfo.shown.toLocaleString('id-ID')}</b> data dari file <b>${esc(onlyInfo.name)}</b>${onlyInfo.missing ? ` (${onlyInfo.missing.toLocaleString('id-ID')} data di file tidak ditemukan di database)` : ''}. <button type="button" class="btn" id="f-onlyoff" style="margin-left:8px;padding:4px 12px">Tampilkan Semua Data</button></div>` : ''}
       ${cleared ? `<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis. <button type="button" class="btn" id="f-showold" style="margin-left:8px;padding:4px 12px">👁 Tampilkan Data Lama (sesuai filter)</button></div>` : ''}
       ${kpiUpto ? `<div class="new-note" style="margin-right:8px;background:#FFF4E5;border-color:#F3D3A5;color:#8A5A12"><i style="background:#CD7925"></i>Kartu total = kumulatif sampai ${fmtDate(kpiUpto)}, hanya yang BELUM close (${kpiRows.length} red tag) · klik kartu untuk melihat daftarnya</div>` : ''}
@@ -789,10 +819,13 @@
     const rs = app.querySelector('select[data-rtsel]');
     if (rs) rs.addEventListener('change', () => { st.rtDate = rs.value; render(); });
     app.querySelectorAll('.t3-card').forEach(b => b.addEventListener('click', () => showTopDetail(b.dataset.name, Number(b.dataset.rank), rows)));
+    if (cfg.top3) app.querySelectorAll('[data-ck]').forEach(el => el.addEventListener('click', () => showTopDetail(el.dataset.cv, 0, rows, el.dataset.ck)));   // klik batang / legenda -> detail urut qty terbanyak
     app.querySelectorAll('select[data-f]').forEach(s => s.addEventListener('change', () => { st[s.dataset.f] = s.value; render(); }));
     { const fb = $('#f-fromfile'), fi = $('#f-fromfile-in');
       if (fb && fi) { fb.addEventListener('click', () => fi.click()); fi.addEventListener('change', () => { const f = fi.files[0]; fi.value = ''; if (f) showOnlyFromFile(f); }); }
       const off = $('#f-onlyoff'); if (off) off.addEventListener('click', showAllAgain); }
+    { const mo = $('#f-maxoff'); if (mo) mo.addEventListener('click', () => { delete st.maxDay; maxNoteOpen = false; render(); });
+      const mt = $('#f-maxtoggle'); if (mt) mt.addEventListener('click', () => { maxNoteOpen = !maxNoteOpen; render(); }); }
     $('#f-reset').addEventListener('click', () => { Object.keys(st).forEach(k => delete st[k]); render(); });
     $('#f-refresh').addEventListener('click', onRefreshClick);
     ['#f-showold', '#f-showold2'].forEach(q => { const b = $(q); if (b) b.addEventListener('click', showOldData); });
@@ -918,7 +951,7 @@
   // Palet cerah (bukan gelap, bukan putih, tidak sama dengan oranye logo #CD7925)
   const PIE = ['#5BB8F0', '#7BD389', '#B39DDB', '#F7D154', '#FF8A80', '#4DD0C4', '#F48FB1', '#A5D6A7', '#90CAF9', '#FFCC80', '#C5E17A', '#CE93D8'];
   const pieColor = i => (i < PIE.length ? PIE[i] : 'hsl(' + ((i * 47) % 360) + ' 55% 52%)');
-  const legendHTML = (labels, data) => labels.map((l, i) => `<div title="${esc(l)}"><i style="background:${pieColor(i)}"></i><span>${esc(l)}</span><b>${data[i]}</b></div>`).join('');
+  const legendHTML = (labels, data, ck) => labels.map((l, i) => `<div title="${esc(l)}"${ck ? ` data-ck="${esc(ck)}" data-cv="${esc(l)}"` : ''}><i style="background:${pieColor(i)}"></i><span>${esc(l)}</span><b>${data[i]}</b></div>`).join('');
 
   // Plugin kecil: menulis angka di atas batang / titik garis / persen di irisan pie
   const valueLabels = {
@@ -967,13 +1000,15 @@
         <div class="go">Klik untuk detail ›</div></button>`).join('') : '<div class="empty">Tidak ada data</div>';
     return `<div class="chart" style="margin-bottom:24px;min-height:0"><h4>${esc(cfg.top3.t)} <span class="hint">· klik salah satu untuk melihat detailnya</span></h4><div class="t3-grid">${body}</div></div>`;
   }
-  function showTopDetail(name, rank, rows) {
-    const t = cfg.top3;
-    const mine = rows.filter(r => r[t.k] === name);
+  function showTopDetail(name, rank, rows, field, tag) {
+    const t = field ? Object.assign({}, cfg.top3, { k: field }) : cfg.top3;   // field = kolom yang diklik (Model / Problem / Family / Position)
+    const mine = rows.filter(r => [].concat(r[t.k] ?? []).indexOf(name) >= 0)
+      .sort((a, b) => t.sum ? (Number(b[t.sum]) || 0) - (Number(a[t.sum]) || 0) : 0);   // daftar kejadian urut dari qty terbanyak
+    const tagText = tag || (field ? String(((cfg.fields.find(f => f.k === field) || {}).label || field)).toUpperCase() : 'TOP ' + rank);
     const totalAll = rows.reduce((a, r) => a + (t.sum ? (Number(r[t.sum]) || 0) : 1), 0) || 1;
     const qty = mine.reduce((a, r) => a + (t.sum ? (Number(r[t.sum]) || 0) : 1), 0);
     const dates = mine.map(r => r.date).sort();
-    const dims = ['model', 'family', 'shift', 'area', 'pn', 'posisi', 'desc']
+    const dims = ['model', 'family', 'problem', 'shift', 'area', 'pn', 'posisi', 'desc']
       .filter(k => k !== t.k && cfg.fields.some(f => f.k === k) && mine.some(r => r[k]));
     const lab = k => (cfg.fields.find(f => f.k === k) || {}).label || k;
     const lists = dims.map(k => {
@@ -988,11 +1023,11 @@
     const ov = document.createElement('div');
     ov.className = 'cd-overlay';
     ov.innerHTML = `<div class="dt-box" role="dialog" aria-modal="true">
-      <div style="display:flex;align-items:center;gap:12px"><span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px;background:var(--soft);color:var(--accent-d)">TOP ${rank}</span>
+      <div style="display:flex;align-items:center;gap:12px"><span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px;background:var(--soft);color:var(--accent-d)">${esc(tagText)}</span>
         <h3 style="font-size:22px;margin:0">${esc(name)}</h3><button type="button" class="btn" data-dt="x" style="margin-left:auto">Tutup ✕</button></div>
-      <div class="dt-stats"><div><b>${qty}</b><span>Total Qty (pcs)</span></div><div><b>${mine.length}</b><span>Jumlah kejadian</span></div>
+      ${field ? '' : `      <div class="dt-stats"><div><b>${qty}</b><span>Total Qty (pcs)</span></div><div><b>${mine.length}</b><span>Jumlah kejadian</span></div>
         <div><b>${(qty / totalAll * 100).toFixed(1)}%</b><span>Dari total defect</span></div><div><b style="font-size:15px;padding-top:6px">${dates.length ? esc(dates[0]) + ' → ' + esc(dates[dates.length - 1]) : '-'}</b><span>Periode kejadian</span></div></div>
-      <div class="dt-grid">${lists || '<div class="empty">Tidak ada rincian</div>'}</div>
+      <div class="dt-grid">${lists || '<div class="empty">Tidak ada rincian</div>'}</div>`}
       <div class="tbl-card"><div class="head">Daftar kejadian ${esc(name)} (${mine.length} baris)<small>geser / drag untuk melihat semua</small></div>${renderTable({ cols }, mine)}</div></div>`;
     const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
     const onKey = e => { if (e.key === 'Escape') close(); };
@@ -1248,7 +1283,9 @@
       gcharts.push(new Chart(el, {
         type: 'pie', plugins: [valueLabels],
         data: { labels: e.map(x => x[0]), datasets: [{ data: e.map(x => x[1]), backgroundColor: e.map((x, i) => pieColor(i)), borderColor: '#ffffff', borderWidth: 2 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } },
+          onClick: (ev, els) => { if (cfg.top3 && els.length) showTopDetail(e[els[0].index][0], 0, rows, c.k); },
+          onHover: (ev, els) => { if (cfg.top3 && ev.native) ev.native.target.style.cursor = els.length ? 'pointer' : 'default'; } }
       }));
       enableAllDrag(el.closest('.chart'));
     });
@@ -1307,7 +1344,7 @@
     }));
     const lg = $('#g-pie-lg');
     if (lg) {
-      lg.innerHTML = entries.map((e, i) => `<div title="${esc(e[0])}"><i style="background:${sliceColor(e[0], i)}"></i><span>${esc(e[0])}</span><b>${e[1]}</b></div>`).join('');
+      lg.innerHTML = entries.map((e, i) => `<div title="${esc(e[0])}"${cfg.top3 && cfg.pie ? ` data-ck="${esc(cfg.pie.k)}" data-cv="${esc(e[0])}"` : ''}><i style="background:${sliceColor(e[0], i)}"></i><span>${esc(e[0])}</span><b>${e[1]}</b></div>`).join('');
       enableAllDrag(lg.parentElement);
     }
   }

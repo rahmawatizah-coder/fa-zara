@@ -51,3 +51,9 @@ Tombol **📄 Tampilkan dari File** membaca file Excel yang dipilih lalu menampi
 - **Menu transparan (kaca)**: halaman menu memakai latar foto + kartu kaca buram. Taruh foto pabrik di `assets/menu-bg.jpg` (tanpa file itu dipakai latar gradasi).
 - **Menu ⋮ (titik tiga, kanan atas)**: Profil & hak akses, Input Data, Dashboard, Export / Import (sesuai role), Pengaturan, Logout.
 - **Pengaturan**: tema, ukuran teks, dan tombol menampilkan kembali data yang disembunyikan lewat Hapus Data.
+
+## FTQ: filter batas defect per hari
+Kolom filter **Batas Defect / Hari / Model+Family** (dashboard FTQ): isi angka, mis. 5, lalu atur tanggal. Hanya kelompok *tanggal × Model Harness × Family* dengan total Qty defect ≤ angka itu yang tampil (kelompok yang lebih besar disembunyikan seluruhnya). Total dihitung dari seluruh data database. Kosong = tidak ada batas (dashboard seperti biasa). Banner biru menjelaskan filter aktif dan ada tombol **Matikan Batas**; Reset Filter juga mematikannya. Tombol Excel mengekspor baris yang sedang tampil.
+
+## FTQ: grafik bisa diklik
+Klik batang (Defect by Problem / Family), irisan atau legenda pie (Defect by Model, Position) untuk membuka **daftar kejadian** kategori itu saja (sesuai model / family / problem yang diklik), **urut dari Qty terbanyak**. Kartu Top 3 tetap membuka detail lengkap. Keterangan filter batas defect hanya berupa tanda panah kecil (›) di atas kartu KPI; klik panah untuk membuka keterangan dan tombol Matikan Batas.
