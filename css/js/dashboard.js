@@ -43,40 +43,106 @@
   // Pengaturan tampilan (baris disembunyikan, batas defect, tampilkan dari file) disimpan di Supabase tabel dashboard_view
   // dan DIIKUTI SEMUA ROLE; hanya Engineering ('input') yang boleh mengubah. Bila tabel belum dibuat (SQL 23 belum dijalankan),
   // dipakai penyimpanan lokal di browser seperti sebelumnya.
-  let viewShared = false, viewWarned = false;
+  let viewShared = false, viewWarned = false, viewStamp = '', lastShareOk = true;
+  let readWarned = false;   // peringatan gagal baca tampilan hanya sekali per halaman
+  let viewRead = false;     // true = isi dashboard_view (termasuk tampilan file) sudah berhasil dibaca di halaman ini
+  let fileDirty = false;    // true = Engineering sendiri baru mengubah tampilan file (upload / batalkan), jadi boleh menimpa data di database
+  // Cadangan tampilan file Engineering di browser (localStorage), dipakai bila database gagal dibaca / disimpan saat restart.
+  const OKEY = 'qc_onlyfile_' + mod;
+  const readOnlyBackup = () => { try { return JSON.parse(localStorage.getItem(OKEY) || 'null'); } catch (e) { return null; } };
+  function writeOnlyBackup() {
+    try {
+      if (onlyKeys && onlyKeys.size) localStorage.setItem(OKEY, JSON.stringify({ name: onlyInfo ? onlyInfo.name : 'file', missing: onlyInfo ? onlyInfo.missing : 0, at: (onlyInfo && onlyInfo.at) || '', synced: lastShareOk, keys: [...onlyKeys] }));
+      else localStorage.removeItem(OKEY);
+    } catch (e) { /* penyimpanan penuh: abaikan, database tetap jadi sumber utama */ }
+  }
+  async function applyOnlyBackup(b) {
+    if (mod === 'ftq' || mod === 'rt') await waitImportApi();
+    onlyKeys = new Set(b.keys.map(String)); onlyKeyFn = makeKeyFn();
+    onlyInfo = { name: b.name || 'file', shown: 0, missing: +b.missing || 0, at: b.at || '' };
+  }
   const isEng = () => user.role === 'input';
+  // 'Tampilkan dari File' milik Engineering hanya jadi tampilan AWAL role lain. Begitu role lain mengubah filter, tampilan file dilepas
+  // (hanya di browser itu, selama sesi) dan data mengikuti filter pilihannya sendiri. File baru dari Engineering berlaku lagi.
+  const OFFKEY = 'qc_filters_off_' + mod;
+  let fileSig = '';                                           // tanda file Engineering yang sedang aktif (nama + jumlah kunci)
+  const isFileOff = () => { try { return !isEng() && !!fileSig && sessionStorage.getItem(OFFKEY) === fileSig; } catch (e) { return false; } };
+  function liftFile() { if (!isEng() && onlyKeys && fileSig && !isFileOff()) { try { sessionStorage.setItem(OFFKEY, fileSig); } catch (e) {} } }
   const saveLocal = () => { try { hidden.size ? localStorage.setItem(HKEY, JSON.stringify([...hidden])) : localStorage.removeItem(HKEY); } catch (e) {} };
-  function makeKeyFn() {
-    const api = window.FtqImportAPI;
-    if (mod === 'ftq') return r => (api ? api.keyOf(r) : '');
-    if (mod === 'rt') return r => (api ? api.rtKey(r) : '');
+  function makeKeyFn() {   // api dicari saat dipanggil (excel-import.js dimuat setelah dashboard.js)
+    if (mod === 'ftq') return r => { const api = window.FtqImportAPI; return api ? api.keyOf(r) : ''; };
+    if (mod === 'rt') return r => { const api = window.FtqImportAPI; return api ? api.rtKey(r) : ''; };
     return r => normNo(r.no);
   }
+  async function waitImportApi() { for (let i = 0; i < 50 && !window.FtqImportAPI; i++) await new Promise(res => setTimeout(res, 100)); }
   async function loadView() {
     if (!dbReady() || !sb) return;
     const { data, error } = await sb.from('dashboard_view').select('*').eq('module', mod).maybeSingle();
-    if (error) { viewShared = false; return; }              // tabel belum ada / gagal dibaca -> pakai daftar terakhir yang diketahui (tidak memunculkan data lama)
+    if (error) {                                            // tabel belum ada / gagal dibaca -> pakai daftar terakhir yang diketahui (tidak memunculkan data lama)
+      viewShared = false;
+      if (!readWarned) { readWarned = true; toast('Pengaturan tampilan (tampilan dari file Engineering / data tersembunyi) GAGAL dibaca dari database: ' + (error.message || error) + '. Dashboard sementara menampilkan semua data. Pastikan supabase/23-dashboard-view.sql sudah dijalankan.', true); }
+      if (isEng() && !onlyKeys) { const b = readOnlyBackup(); if (b && Array.isArray(b.keys) && b.keys.length) await applyOnlyBackup(b); }   // tampilan file tidak hilang walau database gagal dibaca
+      return;
+    }
+    if (data && data.only_keys && (mod === 'ftq' || mod === 'rt')) await waitImportApi();   // kunci FTQ / Red Tag butuh modul impor Excel
     if (saving > 0) return;                                 // perubahan Hapus Data sedang dikirim: jangan menimpanya dengan salinan lama dari database
-    viewShared = true;
+    viewShared = true; viewRead = true;
     hidden = new Set(((data && data.hidden) || []).map(String));
     saveLocal();                                            // simpan salinan di browser (semua role) sebagai cadangan bila koneksi/tabel gagal dibaca nanti
     hiddenCount = hidden.size; cleared = hidden.size > 0;
-    // Pengaturan filter (maxDay / Tampilkan dari File) bersifat lokal per role/perangkat.
-    // Hanya daftar baris yang dikosongkan melalui Hapus Data yang dibagikan ke semua role.
+    // 'Tampilkan dari File' (only_keys) juga dibagikan: diatur Engineering, diikuti semua role & tetap aktif saat pindah menu.
+    // Bentuk: { name, missing, keys: [...] }  (bentuk lama berupa array kunci saja tetap terbaca).
+    const ok = data && data.only_keys;
+    const keys = Array.isArray(ok) ? ok : (ok && Array.isArray(ok.keys) ? ok.keys : []);
+    if (keys.length) {
+      onlyKeys = new Set(keys.map(String)); onlyKeyFn = makeKeyFn();
+      fileSig = ((ok && ok.name) || 'file') + ':' + keys.length + ':' + ((ok && ok.at) || '');
+      onlyInfo = { name: (ok && ok.name) || 'file Engineering', shown: onlyInfo ? onlyInfo.shown : 0, missing: (ok && +ok.missing) || 0, at: (ok && ok.at) || '' };
+      if (!isEng()) {   // file BARU dari Engineering: buang filter lama yang diingat browser ini supaya isi file langsung terlihat penuh
+        const SEEN = 'qc_filters_seen_' + mod; let seen = ''; try { seen = sessionStorage.getItem(SEEN) || ''; } catch (e) {}
+        if (seen !== fileSig) {
+          Object.keys(st).forEach(k => { if (k !== 'maxDay') delete st[k]; }); tblSort = ''; dupOnly = false; rtDay = ''; ftqTablePage = 1;
+          try { sessionStorage.setItem(SEEN, fileSig); sessionStorage.removeItem(OFFKEY); } catch (e) {}
+        }
+      }
+    } else {
+      const b = isEng() ? readOnlyBackup() : null;
+      if (b && !b.synced && Array.isArray(b.keys) && b.keys.length) {   // upload Engineering yang dulu gagal tersimpan: pulihkan lalu kirim ulang ke database
+        await applyOnlyBackup(b); fileDirty = true;
+        saveHidden().catch(() => {});
+      } else {
+        if (b) { try { localStorage.removeItem(OKEY); } catch (e) {} }  // sudah pernah tersimpan lalu dibatalkan di tempat lain
+        onlyKeys = null; onlyKeyFn = null; onlyInfo = null; fileSig = '';
+      }
+    }
+    viewStamp = (data && data.updated_at) || '';
   }
   let saving = 0;
   async function saveHidden() {
     if (!isEng()) return;
     saveLocal();
-    if (!viewShared) return;
     saving++;
-    try { await saveShared(); } finally { saving--; }
+    try { await saveShared(); } finally { saving--; }   // selalu dicoba (tidak bergantung pada hasil baca sebelumnya), supaya tidak hanya tersimpan di browser Engineering
   }
   async function saveShared() {
-    const rec = { module: mod, hidden: [...hidden], max_day: null, only_keys: null,
+    const rec = { module: mod, hidden: [...hidden], max_day: null,
       updated_by: user.name, updated_at: new Date().toISOString() };
+    // Tampilan file ikut ditulis hanya bila isinya sudah berhasil dibaca di halaman ini ATAU Engineering baru mengubahnya sendiri.
+    // Kalau tidak, kolom only_keys dibiarkan (tidak ditimpa kosong) supaya file yang sudah tersimpan tidak hilang karena baca yang gagal.
+    if (viewRead || fileDirty) rec.only_keys = onlyKeys && onlyKeys.size ? { name: onlyInfo ? onlyInfo.name : 'file', missing: onlyInfo ? onlyInfo.missing : 0, at: (onlyInfo && onlyInfo.at) || new Date().toISOString(), keys: [...onlyKeys] } : null;
     const { error } = await sb.from('dashboard_view').upsert(rec, { onConflict: 'module' });
+    lastShareOk = !error;
+    if (!error && rec.only_keys !== undefined) {   // verifikasi: baca ulang dari database, pastikan tampilan file benar-benar tersimpan (terlihat semua role)
+      try {
+        const chk = await sb.from('dashboard_view').select('only_keys').eq('module', mod).maybeSingle();
+        const ok2 = chk.data && chk.data.only_keys, n = Array.isArray(ok2) ? ok2.length : (ok2 && ok2.keys ? ok2.keys.length : 0);
+        if (chk.error || n !== (rec.only_keys ? rec.only_keys.keys.length : 0)) { lastShareOk = false; toast('Tampilan file tampak terkirim tetapi TIDAK terbaca kembali dari database (' + n + ' data tersimpan, seharusnya ' + (rec.only_keys ? rec.only_keys.keys.length : 0) + '). Role lain tidak akan melihatnya. ' + ((chk.error && chk.error.message) || ''), true); }
+      } catch (e) { /* verifikasi gagal dijalankan: abaikan, hasil simpan di atas tetap berlaku */ }
+    }
+    if (!error) { viewShared = true; if (rec.only_keys !== undefined) fileDirty = false; }
+    writeOnlyBackup();
     if (error && !viewWarned) { viewWarned = true; toast('Pengaturan tampilan gagal dibagikan ke role lain: ' + (error.message || error), true); }
+    return lastShareOk;
   }
   let hidden = loadHidden();   // nilai awal dari browser; diganti data bersama dari database begitu tabel dashboard_view terbaca
   let hiddenCount = hidden.size;
@@ -381,26 +447,47 @@
     let rk;
     try { rk = await readKeysFromFile(file); } catch (e) { toast(e.message || String(e), true); return; }
     if (!rk.keys.length) { toast('Tidak ada data yang bisa dibaca dari file ini.', true); return; }
+    let found;
+    saving++;   // tahan auto-refresh (loadView) agar tidak menimpa pilihan file ini sebelum tersimpan
+    fileDirty = true;
+    try {
     onlyKeys = new Set(rk.keys); onlyKeyFn = rk.fn;
     await reload(true, true);
-    const found = fullRows.filter(r => onlyKeys.has(onlyKeyFn(r)));
+    found = fullRows.filter(r => onlyKeys.has(onlyKeyFn(r)));
     const foundKeys = new Set(found.map(onlyKeyFn));
     found.forEach(r => hidden.delete(String(r._id)));     // yang cocok dimunculkan walau tadinya disembunyikan
     hiddenCount = hidden.size; cleared = hidden.size > 0;
-    onlyInfo = { name: file.name, shown: found.length, missing: rk.keys.length - foundKeys.size };
+    onlyInfo = { name: file.name, shown: found.length, missing: rk.keys.length - foundKeys.size, at: new Date().toISOString() };
     Object.keys(st).forEach(k => delete st[k]);            // kosongkan filter lain agar semua data dari file terlihat
     await saveHidden();
     await reload(true, true);
+    } finally { saving--; }
+    if (lastShareOk) toast('Tampilan file tersimpan di database — terlihat oleh semua role dan tetap ada setelah logout / restart sampai Tampilkan Data Lama diklik.');
+    if (!lastShareOk) toast('PERINGATAN: tampilan dari file ini GAGAL disimpan untuk role lain (hanya terlihat di browser ini). Pastikan supabase/23-dashboard-view.sql sudah dijalankan dan login memakai akun Engineering.', true);
     toast(found.length.toLocaleString('id-ID') + ' data ' + cfg.name + ' dari file ditemukan di database dan ditampilkan.' + (onlyInfo.missing ? ' ' + onlyInfo.missing.toLocaleString('id-ID') + ' data di file tidak ada di database.' : ''));
   }
-  async function showAllAgain() { onlyKeys = null; onlyKeyFn = null; onlyInfo = null; await saveHidden(); render(); }
+  async function showAllAgain() {
+    saving++; fileDirty = true;
+    try { onlyKeys = null; onlyKeyFn = null; onlyInfo = null; await saveHidden(); } finally { saving--; }
+    render();
+  }
 
   // Tampilkan kembali data lama yang tersimpan di database SESUAI FILTER yang sedang aktif
   // (tanpa filter = semua data lama). Baris di luar filter tetap tersembunyi.
   async function showOldData() {
+    // Tampilan dari file Engineering bertahan (juga setelah restart / login ulang) sampai tombol ini diklik: klik = tampilan file dibatalkan untuk semua role.
+    const hadFile = !!onlyKeys;
+    if (hadFile) {
+      saving++; fileDirty = true;
+      try { onlyKeys = null; onlyKeyFn = null; onlyInfo = null; fileSig = ''; await saveHidden(); } finally { saving--; }
+    }
     await reload(true, true);                             // ambil data terbaru dari database dulu
     const back = fullRows.filter(r => hidden.has(String(r._id)) && matchFilter(r));
-    if (!back.length) { toast('Tidak ada data lama yang cocok dengan filter saat ini. Ubah / reset filter lalu coba lagi.', true); return; }
+    if (!back.length) {
+      if (hadFile) toast('Tampilan dari file dibatalkan untuk semua role. Semua data ' + cfg.name + ' ditampilkan lagi.');
+      else toast('Tidak ada data lama yang cocok dengan filter saat ini. Ubah / reset filter lalu coba lagi.', true);
+      return;
+    }
     back.forEach(r => hidden.delete(String(r._id)));
     hiddenCount = hidden.size; cleared = hidden.size > 0; await saveHidden();
     await reload(true, true);
@@ -700,7 +787,7 @@
   function matchFilter(r, ignoreMax) {
     if (!matchProb(r)) return false;
     if (!ignoreMax && mod === 'ftq' && +st.maxDay > 0 && grpTotal(r) > +st.maxDay) return false;   // kelompok hari×model×family melebihi batas
-    if (onlyKeys && !onlyKeys.has(onlyKeyFn(r))) return false;   // mode 'hanya data dari file'
+    if (onlyKeys && !isFileOff() && !onlyKeys.has(onlyKeyFn(r))) return false;   // mode 'hanya data dari file'
     if (cfg.board) {
       const ys = new Set(st.years || []);
       return (!st.iFrom || r.date >= st.iFrom) && (!st.iTo || r.date <= st.iTo) &&
@@ -791,8 +878,10 @@
       const gAll = new Set(all.filter(r => matchFilter(r, true)).map(grpKey)), gShow = new Set(rows.map(grpKey));
       noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Filter batas defect aktif: hanya hari dengan total defect <b>≤ ${+st.maxDay}</b> per Model Harness + Family. Tampil <b>${gShow.size.toLocaleString('id-ID')}</b> kelompok (hari × model × family)${gAll.size > gShow.size ? `, <b>${(gAll.size - gShow.size).toLocaleString('id-ID')}</b> kelompok disembunyikan karena melebihi batas` : ''}.${isEng() ? ' <button type="button" class="btn" id="f-maxoff" style="margin-left:8px;padding:4px 12px">Matikan Batas</button>' : ''}</div>`);
     }
-    if (onlyKeys && onlyInfo) {
-      noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Hanya menampilkan <b>${onlyInfo.shown.toLocaleString('id-ID')}</b> data dari file <b>${esc(onlyInfo.name)}</b>${onlyInfo.missing ? ` (${onlyInfo.missing.toLocaleString('id-ID')} data di file tidak ditemukan di database)` : ''}.${isEng() ? ' <button type="button" class="btn" id="f-onlyoff" style="margin-left:8px;padding:4px 12px">Tampilkan Semua Data</button>' : ''}</div>`);
+    if (onlyKeys && onlyInfo && isFileOff()) {
+      noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Menampilkan data sesuai <b>filter Anda</b> (bukan tampilan file <b>${esc(onlyInfo.name)}</b> dari Engineering). <button type="button" class="btn" id="f-onlyback" style="margin-left:8px;padding:4px 12px">Kembali ke tampilan file Engineering</button></div>`);
+    } else if (onlyKeys && onlyInfo) {
+      noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Hanya menampilkan <b>${onlyInfo.shown.toLocaleString('id-ID')}</b> data dari file <b>${esc(onlyInfo.name)}</b>${onlyInfo.missing ? ` (${onlyInfo.missing.toLocaleString('id-ID')} data di file tidak ditemukan di database)` : ''}.${!isEng() ? ' Ubah filter mana pun untuk melihat semua data sesuai pilihan Anda.' : ''}${isEng() ? ' <button type="button" class="btn" id="f-onlyoff" style="margin-left:8px;padding:4px 12px" title="Batalkan tampilan file untuk semua role dan tampilkan data lama">👁 Tampilkan Data Lama</button>' : ''}</div>`);
     }
     if (cleared) {
       noteBanners.push(`<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis.${isEng() ? ' <button type="button" class="btn" id="f-showold" style="margin-left:8px;padding:4px 12px">👁 Tampilkan Data Lama (sesuai filter)</button>' : ''}</div>`);
@@ -959,13 +1048,14 @@
         st.dTo = iso(now);
         st.dFrom = q === 'today' ? iso(now) : q === 'month' ? iso(new Date(now.getFullYear(), now.getMonth(), 1)) : iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (+q - 1)));
       }
+      liftFile();
       if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; }
       render();
     }));
-    app.querySelectorAll('input[data-b]').forEach(i => i.addEventListener('change', async () => { st[i.dataset.b] = i.value; if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; } if (i.dataset.b === 'maxDay') { if (!(+i.value > 0)) delete st.maxDay; saveRolePrefs(); } render(); }));
+    app.querySelectorAll('input[data-b]').forEach(i => i.addEventListener('change', async () => { liftFile(); st[i.dataset.b] = i.value; if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; } if (i.dataset.b === 'maxDay') { if (!(+i.value > 0)) delete st.maxDay; saveRolePrefs(); } render(); }));
     app.querySelectorAll('.chip[data-year]').forEach(b => b.addEventListener('click', () => {
       const y = b.dataset.year, cur = new Set(st.years || []);
-      cur.has(y) ? cur.delete(y) : cur.add(y);
+      liftFile(); cur.has(y) ? cur.delete(y) : cur.add(y);
       st.years = [...cur]; if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; } render();
     }));
     app.querySelectorAll('[data-rtday]').forEach(b => b.addEventListener('click', () => { st.rtDate = b.dataset.rtday; render(); }));
@@ -977,16 +1067,18 @@
     app.querySelectorAll('.t3-card').forEach(b => b.addEventListener('click', () => showTopDetail(b.dataset.name, Number(b.dataset.rank), rows)));
     if (cfg.top3) app.querySelectorAll('[data-ck]').forEach(el => el.addEventListener('click', () => showTopDetail(el.dataset.cv, 0, rows, el.dataset.ck)));   // klik batang / legenda -> detail urut qty terbanyak
     app.querySelectorAll('[data-pf]').forEach(el => el.addEventListener('change', () => {
+      liftFile();
       const v = el.value.trim();
       if (v) { st.problem = v; if (el.dataset.pf === 'x') st.problemX = '1'; else delete st.problemX; }
       else { delete st.problem; delete st.problemX; }
       if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; }
       render();
     }));
-    app.querySelectorAll('select[data-f]').forEach(s => s.addEventListener('change', () => { st[s.dataset.f] = s.value; if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; } render(); }));
+    app.querySelectorAll('select[data-f]').forEach(s => s.addEventListener('change', () => { liftFile(); st[s.dataset.f] = s.value; if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; } render(); }));
     { const fb = $('#f-fromfile'), fi = $('#f-fromfile-in');
       if (fb && fi) { fb.addEventListener('click', () => fi.click()); fi.addEventListener('change', () => { const f = fi.files[0]; fi.value = ''; if (f) showOnlyFromFile(f); }); }
-      const off = $('#f-onlyoff'); if (off) off.addEventListener('click', showAllAgain); }
+      const off = $('#f-onlyoff'); if (off) off.addEventListener('click', showOldData);
+      const back = $('#f-onlyback'); if (back) back.addEventListener('click', () => { try { sessionStorage.removeItem(OFFKEY); } catch (e) {} render(); }); }
     { const mo = $('#f-maxoff'); if (mo) mo.addEventListener('click', () => { delete st.maxDay; saveRolePrefs(); render(); });
       const mt = $('#f-maxtoggle'); if (mt) mt.addEventListener('click', () => { maxNoteOpen = !maxNoteOpen; render(); }); }
     $('#f-reset').addEventListener('click', () => { if (mod === 'ftq') { ftqTablePage = 1; Object.keys(st).forEach(k => delete st[k]); st.zero = true; } else { const keep = st.maxDay; Object.keys(st).forEach(k => delete st[k]); if (keep) st.maxDay = keep; } render(); });
@@ -1711,7 +1803,7 @@
     const shown = cleared ? rows.filter(r => !hidden.has(String(r._id))) : rows;
     // tanda-tangan data: SEMUA isi baris ikut dihitung (bukan hanya jumlah & id), supaya edit Qty Rework / Remarks dari halaman lain langsung terlihat
     const hsh = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return h; };
-    const nsig = 'v' + hidden.size + ':' + (st.maxDay || '') + ':' + (onlyKeys ? onlyKeys.size : 0) + '|' + shown.length + '|' + hsh(JSON.stringify(shown)) + '|lg' + rtLog.length + ':' + (rtLog[0] ? rtLog[0].id : 0) + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',') + '|rd' + rwDocs.map(x => x.no).join(',');
+    const nsig = 'v' + hidden.size + ':' + (isFileOff() ? 'off' : 'on') + ':' + viewStamp + ':' + (onlyInfo ? onlyInfo.name : '') + ':' + (st.maxDay || '') + ':' + (onlyKeys ? onlyKeys.size : 0) + '|' + shown.length + '|' + hsh(JSON.stringify(shown)) + '|lg' + rtLog.length + ':' + (rtLog[0] ? rtLog[0].id : 0) + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',') + '|rd' + rwDocs.map(x => x.no).join(',');
     if (!force && nsig === sig) return;
     sig = nsig;
     all = shown;
