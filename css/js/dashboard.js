@@ -49,19 +49,26 @@
   async function loadView() {
     if (!dbReady() || !sb) return;
     const { data, error } = await sb.from('dashboard_view').select('*').eq('module', mod).maybeSingle();
-    if (error) { viewShared = false; return; }              // tabel belum ada -> mode lokal
+    if (error) { viewShared = false; return; }              // tabel belum ada / gagal dibaca -> pakai daftar terakhir yang diketahui (tidak memunculkan data lama)
+    if (saving > 0) return;                                 // perubahan Hapus Data sedang dikirim: jangan menimpanya dengan salinan lama dari database
     viewShared = true;
     hidden = new Set(((data && data.hidden) || []).map(String));
+    saveLocal();                                            // simpan salinan di browser (semua role) sebagai cadangan bila koneksi/tabel gagal dibaca nanti
     hiddenCount = hidden.size; cleared = hidden.size > 0;
     if (data && +data.max_day > 0) st.maxDay = String(data.max_day); else delete st.maxDay;
     const ok = data && data.only_keys;
     if (ok && ok.keys && ok.keys.length) { onlyKeys = new Set(ok.keys); onlyKeyFn = makeKeyFn(); onlyInfo = { name: ok.name || '', shown: 0, missing: ok.missing || 0 }; }
     else { onlyKeys = null; onlyKeyFn = null; onlyInfo = null; }
   }
+  let saving = 0;
   async function saveHidden() {
     if (!isEng()) return;
     saveLocal();
     if (!viewShared) return;
+    saving++;
+    try { await saveShared(); } finally { saving--; }
+  }
+  async function saveShared() {
     const rec = { module: mod, hidden: [...hidden], max_day: +st.maxDay > 0 ? +st.maxDay : null,
       only_keys: onlyKeys ? { name: onlyInfo ? onlyInfo.name : '', keys: [...onlyKeys], missing: onlyInfo ? onlyInfo.missing : 0 } : null,
       updated_by: user.name, updated_at: new Date().toISOString() };
@@ -224,7 +231,7 @@
     .board .b-row{display:grid;gap:16px;margin-bottom:16px}
     .board .b1{grid-template-columns:1.5fr 1.2fr 1.2fr .8fr;grid-template-rows:400px}.board .b2{grid-template-columns:1fr 1.25fr 1fr 1fr}
     .board .chart{padding:16px 18px;min-height:0;min-width:0}.board .chart h4{text-align:center;margin-bottom:10px}
-    .board .b3{grid-template-columns:1.6fr 1fr}.board .b3 .chart{min-height:0}
+    .board .b4{grid-template-columns:1fr}.board .b3{grid-template-columns:1.6fr 1fr}.board .b3 .chart{min-height:0}
     .board .gbox{height:328px}.board .b2 .gbox{height:250px}.board .b3 .gbox{height:250px}
     .cs-grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px}.cs{background:#F8FAFC;border:1px solid var(--line);border-radius:10px;padding:10px 12px;min-width:0}
     .cs b{display:block;font-size:22px;line-height:1.2}.cs span{font-size:12px;color:var(--muted)}.cs.ok{background:#F3FBF5;border-color:#bfe8c8}.cs.wide{grid-column:1/-1}.cs.wide b{font-size:15px;font-weight:600}.cs.click{cursor:pointer;text-align:left;font:inherit;color:inherit;width:100%;transition:border-color .15s,box-shadow .15s}.cs.click:hover,.cs.click:focus-visible{border-color:var(--accent);box-shadow:0 2px 8px rgba(17,24,39,.10);outline:none}.cs .cy{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.cs .cy .chip b{display:inline;font-size:inherit;font-weight:800}
@@ -333,6 +340,7 @@
     all = all.filter(r => !ids.has(String(r._id)));
     cleared = true;
     await saveHidden();
+    if (isEng() && !viewShared && !viewWarned) { viewWarned = true; toast('Perhatian: tabel dashboard_view belum ada di Supabase, jadi Hapus Data hanya berlaku di browser ini. Jalankan supabase/23-dashboard-view.sql agar semua role/perangkat ikut.', true); }
     sel.clear();
     sig = '';
     render();
@@ -640,8 +648,19 @@
     return list;
   }
 
+  // Filter PROBLEM (semua menu): FTQ = Problem, SCAR = Problem Description, Red Tag = Reason, Rework = Jenis Masalah
+  const PROB = { ftq: 'problem', scar: 'desc', rt: 'reason', rw: '_jenis' }[mod];
+  const probVals = r => [].concat(PROB && r[PROB] != null ? r[PROB] : []).map(v => String(v).trim()).filter(Boolean);
+  function matchProb(r) {
+    const q = String(st.problem || '').trim().toLowerCase();
+    if (!q) return true;
+    const vs = probVals(r).map(v => v.toLowerCase());
+    return st.problemX ? vs.includes(q) : vs.some(v => v.includes(q));     // dipilih dari daftar = persis sama; diketik = mengandung teks
+  }
+
   // Apakah baris cocok dengan filter yang sedang aktif (dipakai tampilan tabel DAN pemulihan data lama)
   function matchFilter(r, ignoreMax) {
+    if (!matchProb(r)) return false;
     if (!ignoreMax && mod === 'ftq' && +st.maxDay > 0 && grpTotal(r) > +st.maxDay) return false;   // kelompok hari×model×family melebihi batas
     if (onlyKeys && !onlyKeys.has(onlyKeyFn(r))) return false;   // mode 'hanya data dari file'
     if (cfg.board) {
@@ -667,6 +686,12 @@
       const val = v.v ?? v, txt = v.t ?? v;
       return `<option value="${esc(val)}" ${String(val) === sel ? 'selected' : ''}>${esc(txt)}</option>`;
     }).join('');
+
+    // Kontrol filter Problem: <=30 pilihan -> dropdown (persis), lebih banyak -> kotak ketik + saran (mengandung teks)
+    const pvals = [...new Set(optSrc.flatMap(probVals).concat(st.problem && st.problemX ? [st.problem] : []))].sort((a, b) => a.localeCompare(b));
+    const probCell = pvals.length <= 30
+      ? `<div><label>PROBLEM</label><select class="inp" data-pf="x">${opt(pvals, st.problem || '')}</select></div>`
+      : `<div><label>PROBLEM</label><input class="inp" data-pf="t" list="pf-list" autocomplete="off" placeholder="Ketik / pilih problem…" value="${esc(st.problem || '')}"><datalist id="pf-list">${pvals.slice(0, 400).map(v => `<option value="${esc(v)}">`).join('')}</datalist></div>`;
 
     const board = !!cfg.board;
     const yset = new Set(st.years || []);
@@ -728,12 +753,12 @@
     if (mod === 'rt' && !board) {
       const jk = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }) : ''; };
       const okDay = d => !!d && (!st.year || d.slice(0, 4) === st.year) && (!st.month || d.slice(5, 7) === st.month) && (!st.dFrom || d >= st.dFrom) && (!st.dTo || d <= st.dTo);
-      rowsExt = sortRows(all).filter(r => cfg.filters.every(f => !st[f.k] || r[f.k] === st[f.k]) && (okDay((r.date || '').slice(0, 10)) || okDay(jk(r._ru))));
+      rowsExt = sortRows(all).filter(r => matchProb(r) && cfg.filters.every(f => !st[f.k] || r[f.k] === st[f.k]) && (okDay((r.date || '').slice(0, 10)) || okDay(jk(r._ru))));
       decorate(rowsExt);
       // Kartu total Red Tag = KUMULATIF sampai tanggal akhir filter (atau hari ini): semua red tag sejak awal yang tanggalnya <= tanggal itu
       // (filter Project/Family tetap berlaku). Jadi filter "Hari Ini" tidak lagi menampilkan 0 bila belum ada red tag baru hari itu.
       kpiUpto = st.dTo || today();
-      kpiRows = sortRows(all).filter(r => cfg.filters.every(f => !st[f.k] || r[f.k] === st[f.k]) && (r.date || '').slice(0, 10) <= kpiUpto);
+      kpiRows = sortRows(all).filter(r => matchProb(r) && cfg.filters.every(f => !st[f.k] || r[f.k] === st[f.k]) && (r.date || '').slice(0, 10) <= kpiUpto);
       // ...dan hanya yang BELUM Close (Open + Rework sebagian); kartu bisa diklik untuk melihat daftarnya
       kpiRows = kpiOpen = kpiRows.filter(r => rtStatus(r) !== 'Close');
     }
@@ -744,7 +769,7 @@
       const jk2 = v => { const d = v ? new Date(v) : null; return d && !isNaN(d) ? d.toLocaleDateString('sv-SE', { timeZone: 'Asia/Jakarta' }) : ''; };
       rtEvents = rtLog.map(l => ({ l, r: byId.get(String(l.redtag_id)), day: jk2(l.at) })).filter(e => e.r && e.day &&
         (!st.year || e.day.slice(0, 4) === st.year) && (!st.month || e.day.slice(5, 7) === st.month) && (!st.dFrom || e.day >= st.dFrom) && (!st.dTo || e.day <= st.dTo) &&
-        cfg.filters.every(f => !st[f.k] || e.r[f.k] === st[f.k]));
+        matchProb(e.r) && cfg.filters.every(f => !st[f.k] || e.r[f.k] === st[f.k]));
     }
     // Tandai data dari upload/input TERBARU (waktu masuk = created_at; satu gelombang = 10 menit terakhir). Hijau di tabel.
     let newCount = 0, updCount = 0, updAdmCount = 0;
@@ -800,10 +825,17 @@
     const filterCells = `<div><label>YEAR</label><select class="inp" data-f="year">${opt(years, st.year || '')}</select></div>
         <div><label>MONTH</label><select class="inp" data-f="month">${opt(monthOpts, st.month || '')}</select></div>
         ${cfg.filters.map((f, i) => `<div><label>${f.label.toUpperCase()}</label><select class="inp" data-f="${f.k}">${opt(fvals[i], st[f.k] || '')}</select></div>`).join('')}
+        ${probCell}
         ${mod === 'ftq' && isEng() ? `<div class="f-max"><label title="Tampilkan hanya hari yang total defect-nya pada 1 Model Harness + Family tidak lebih dari angka ini. Kosongkan = tampilkan semua.">BATAS DEFECT / HARI / MODEL+FAMILY</label><input type="number" min="1" step="1" class="inp" data-b="maxDay" placeholder="mis. 5 (kosong = semua)" value="${esc(st.maxDay || '')}"></div>` : ''}
         <div class="f-dates"><div><label>DARI TANGGAL</label><input type="date" class="inp" data-b="dFrom" value="${esc(st.dFrom || '')}"></div>
           <div><label>SAMPAI TANGGAL</label><input type="date" class="inp" data-b="dTo" value="${esc(st.dTo || '')}"></div>
           <div class="f-quick"><button type="button" class="chip" data-dq="today">Hari Ini</button><button type="button" class="chip" data-dq="7">7 Hari</button><button type="button" class="chip" data-dq="30">30 Hari</button><button type="button" class="chip" data-dq="month">Bulan Ini</button><button type="button" class="chip" data-dq="clear">Semua Tanggal</button></div></div>`;
+    const probBars = (() => {
+      if (!board) return { n: 0, html: '' };
+      const m = {}; rows.forEach(r => probVals(r).forEach(k => { m[k] = (m[k] || 0) + (Number(r.qty) || 0); }));
+      const arr = Object.entries(m).sort((a, b) => b[1] - a[1]), max = arr.length ? arr[0][1] || 1 : 1;
+      return { n: arr.length, html: arr.length ? arr.map(([k, v], i) => `<div class="bar-row"><div class="lab" title="${esc(k)}">${esc(k)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%;background:${COLORS[i % COLORS.length]}"></div></div><div class="num">${v}</div></div>`).join('') : '<div class="empty">Tidak ada data</div>' };
+    })();
     const boardYears = [...new Set(optSrc.map(r => r.date.slice(0, 4)))].sort();
     const boardHTML = !board ? '' : `<div class="board">
       <div class="b-row b1">
@@ -826,13 +858,14 @@
         <div class="chart"><h4>Total Scar by Plant</h4><div class="gbox"><canvas id="b-plant"></canvas></div></div>
         <div class="chart"><h4>Ringkasan Close Date <small style="text-transform:none;letter-spacing:0;color:var(--muted);font-weight:400">· klik untuk detail</small></h4><div class="cs-grid" id="b-closesum"></div></div>
       </div>
+      <div class="b-row b4"><div class="chart"><h4>Total Scar by Problem${board ? probBars.n > 7 ? ' <span class="hint">· ' + probBars.n + ' item — geser/drag ke bawah</span>' : '' : ''}</h4><div class="bars-scroll dscroll">${probBars.html}</div></div></div>
     </div>`;
     const top3HTML = (!cfg.top3 || board) ? '' : top3Cards(rows);
 
     app.innerHTML = topbar(cfg.name + ' Dashboard', nav) + `<div class="page">
       <div class="filters"${board ? ' style="grid-template-columns:1fr;padding:12px 20px"' : ''}>
-        ${board ? '' : filterCells}
-        <div class="btnrow wide"><button class="btn" id="f-reset">Reset Filter</button>${isEng() ? '<button class="btn" id="f-fromfile" title="Tampilkan hanya data yang ada di file Excel (data diambil dari database, tidak upload ulang)">📄 Tampilkan dari File</button><input type="file" id="f-fromfile-in" accept=".xlsx,.xls,.csv" hidden>' : ''}<button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button>' + (mod === 'ftq' ? '<button class="btn green" id="f-xpareto" title="Excel berisi tabel data + grafik Pareto (Model, Problem, Family)">⬇ Excel + Grafik</button>' : '') : ''}</div>
+        ${board ? `<div style="max-width:380px">${probCell}</div>` : filterCells}
+        <div class="btnrow wide"><button class="btn" id="f-reset">Reset Filter</button>${isEng() ? '<button class="btn" id="f-fromfile" title="Tampilkan hanya data yang ada di file Excel (data diambil dari database, tidak upload ulang)">📄 Tampilkan dari File</button><input type="file" id="f-fromfile-in" accept=".xlsx,.xls,.csv" hidden>' : ''}<button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button><button class="btn green" id="f-xprob" title="Excel berisi data sesuai filter, grafik Pareto Problem, dan satu sheet per problem">⬇ Excel per Problem</button>' + (mod === 'ftq' ? '<button class="btn green" id="f-xpareto" title="Excel berisi tabel data + grafik Pareto (Model, Problem, Family)">⬇ Excel + Grafik</button>' : '') : ''}</div>
       </div>
       ${noteBlock}
       ${kpiUpto ? `<div class="new-note" style="margin-right:8px;background:#FFF4E5;border-color:#F3D3A5;color:#8A5A12"><i style="background:#CD7925"></i>Kartu total = kumulatif sampai ${fmtDate(kpiUpto)}, hanya yang BELUM close (${kpiRows.length} red tag) · klik kartu untuk melihat daftarnya</div>` : ''}
@@ -884,6 +917,12 @@
     if (rs) rs.addEventListener('change', () => { st.rtDate = rs.value; render(); });
     app.querySelectorAll('.t3-card').forEach(b => b.addEventListener('click', () => showTopDetail(b.dataset.name, Number(b.dataset.rank), rows)));
     if (cfg.top3) app.querySelectorAll('[data-ck]').forEach(el => el.addEventListener('click', () => showTopDetail(el.dataset.cv, 0, rows, el.dataset.ck)));   // klik batang / legenda -> detail urut qty terbanyak
+    app.querySelectorAll('[data-pf]').forEach(el => el.addEventListener('change', () => {
+      const v = el.value.trim();
+      if (v) { st.problem = v; if (el.dataset.pf === 'x') st.problemX = '1'; else delete st.problemX; }
+      else { delete st.problem; delete st.problemX; }
+      render();
+    }));
     app.querySelectorAll('select[data-f]').forEach(s => s.addEventListener('change', () => { st[s.dataset.f] = s.value; render(); }));
     { const fb = $('#f-fromfile'), fi = $('#f-fromfile-in');
       if (fb && fi) { fb.addEventListener('click', () => fi.click()); fi.addEventListener('change', () => { const f = fi.files[0]; fi.value = ''; if (f) showOnlyFromFile(f); }); }
@@ -893,6 +932,7 @@
     $('#f-reset').addEventListener('click', () => { const keep = st.maxDay; Object.keys(st).forEach(k => delete st[k]); if (keep) st.maxDay = keep; render(); });   // batas defect = pengaturan bersama, tidak ikut direset
     $('#f-refresh').addEventListener('click', onRefreshClick);
     { const b = $('#f-showold'); if (b) b.addEventListener('click', showOldData); }
+    { const xq = $('#f-xprob'); if (xq) xq.addEventListener('click', () => exportByProblem(rows)); }
     { const xp = $('#f-xpareto'); if (xp) xp.addEventListener('click', () => exportWithPareto(rows)); }
     const ex = $('#f-export');
     if (ex) ex.addEventListener('click', () => (mod === 'rt' && !board) ? rtExportDialog(rowsExt, rtEvents, () => exportExcel(mod, rows)) : exportExcel(mod, rows));
@@ -998,6 +1038,63 @@
     pts.forEach(([x, y, pc]) => { g.fillStyle = '#2563EB'; g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); g.fillStyle = '#1d4ed8'; g.font = '10px Arial'; g.fillText(pc + '%', x, y - 11); });
     g.fillStyle = '#6b7280'; g.font = '11px Arial'; g.textAlign = 'left'; g.fillText('Qty', 8, T - 12); g.textAlign = 'right'; g.fillText('Kumulatif %', W - 8, T - 12);
     return cv.toDataURL('image/png');
+  }
+  // ---------- EXCEL PER PROBLEM (semua menu) ----------
+  // Sheet 1 = data sesuai filter aktif (termasuk filter Problem); sheet "Grafik Problem" = Pareto + tabel; lalu satu sheet per problem (maks. 25 terbesar).
+  async function exportByProblem(list) {
+    if (!list.length) { toast('Tidak ada data untuk diexport.', true); return; }
+    toast('Menyiapkan Excel per Problem…');
+    try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'); }
+    catch (e) { toast('Library ExcelJS tidak bisa dimuat (offline?). Gunakan tombol Excel biasa.', true); return; }
+    decorate(list);
+    const cols = xlColumns(mod);
+    const val = (c, r) => {
+      let v = r[c.k] ?? '';
+      if (mod === 'ftq' && c.k === 'serial' && String(v).trim() === '') v = 'N/A';
+      if (mod === 'ftq' && c.k === 'shift') { const m = /^Shift\s+(\d+)$/i.exec(String(v)); if (m) v = Number(m[1]); }
+      return v;
+    };
+    const hasQty = !!cfg.fields.find(f => f.k === 'qty');
+    const wt = r => hasQty ? (Number(r.qty) || 0) : 1;
+    const head = ws => { const hr = ws.addRow(cols.map(c => c.h)); hr.font = { bold: true }; hr.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE7CF' } }; }); ws.views = [{ state: 'frozen', ySplit: 1 }]; ws.columns.forEach((c, i) => { c.width = Math.min(42, Math.max(10, String(cols[i].h).length + 2)); }); };
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(cfg.name); head(ws);
+    list.forEach(r => ws.addRow(cols.map(c => val(c, r))));
+
+    const groups = new Map();                                   // problem -> {rows, qty}
+    list.forEach(r => { const vs = probVals(r); (vs.length ? vs : ['(tanpa problem)']).forEach(k => { const g = groups.get(k) || { rows: [], qty: 0 }; g.rows.push(r); g.qty += wt(r); groups.set(k, g); }); });
+    const entries = [...groups].map(([k, g]) => [k, g.qty]).sort((a, b) => b[1] - a[1]);
+    const tot = entries.reduce((a, e) => a + e[1], 0) || 1;
+    const dates = list.map(r => String(r.date || '').slice(0, 10)).filter(Boolean).sort();
+    const period = dates.length ? dates[0] + ' s/d ' + dates[dates.length - 1] : '';
+    const wp = wb.addWorksheet('Grafik Problem');
+    wp.columns = [{ width: 40 }, { width: 14 }, { width: 12 }, { width: 10 }, { width: 14 }];
+    const id = wb.addImage({ base64: paretoPNG('Pareto Problem — ' + cfg.name + (st.problem ? ' (' + st.problem + ')' : ''), period + ' · total ' + (hasQty ? 'qty ' : 'baris ') + tot.toLocaleString('id-ID'), entries), extension: 'png' });
+    wp.addImage(id, { tl: { col: 0, row: 0 }, ext: { width: 960, height: 480 } });
+    const rr = 26;
+    ['Problem', 'Jumlah Baris', hasQty ? 'Qty' : 'Jumlah', '%', 'Kumulatif %'].forEach((h, i) => { const cell = wp.getCell(rr, i + 1); cell.value = h; cell.font = { bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE7CF' } }; });
+    let cum = 0;
+    entries.forEach(([k, v], i) => {
+      cum += v;
+      wp.getCell(rr + 1 + i, 1).value = k; wp.getCell(rr + 1 + i, 2).value = groups.get(k).rows.length; wp.getCell(rr + 1 + i, 3).value = v;
+      const a = wp.getCell(rr + 1 + i, 4); a.value = v / tot; a.numFmt = '0.0%';
+      const b = wp.getCell(rr + 1 + i, 5); b.value = cum / tot; b.numFmt = '0.0%';
+    });
+    const used = new Set(['data', 'grafik problem', cfg.name.toLowerCase()]);
+    entries.slice(0, 25).forEach(([k], i) => {
+      let nm = String(k).replace(/[\\\/?*\[\]:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Problem';
+      nm = (i + 1) + '. ' + nm;
+      while (used.has(nm.toLowerCase())) nm += '_';
+      used.add(nm.toLowerCase());
+      const w = wb.addWorksheet(nm.slice(0, 31)); head(w);
+      groups.get(k).rows.forEach(r => w.addRow(cols.map(c => val(c, r))));
+    });
+    const buf = await wb.xlsx.writeBuffer();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = cfg.name.replace(/\s+/g, '_') + '_per_Problem_' + today() + '.xlsx';
+    a.click();
+    toast('Excel per Problem diunduh ✔' + (entries.length > 25 ? ' (25 problem terbesar punya sheet sendiri)' : ''));
   }
   async function exportWithPareto(list) {
     if (!list.length) { toast('Tidak ada data untuk diexport.', true); return; }

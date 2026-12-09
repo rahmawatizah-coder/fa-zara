@@ -67,3 +67,16 @@ Klik batang (Defect by Problem / Family), irisan atau legenda pie (Defect by Mod
 ## Pengaturan tampilan bersama (ikut Engineering) — jalankan `supabase/23-dashboard-view.sql`
 Tombol **Hapus Data**, **Tampilkan Data Lama**, **Tampilkan dari File**, dan filter **Batas Defect / Hari** hanya bisa dipakai **Engineering**. Hasilnya disimpan di tabel `dashboard_view` dan otomatis dipakai semua role (Admin, Supervisor, Other) saat membuka atau me-refresh dashboard (maks. ±30 detik). Database data (ftq/scar/redtag/rework) tidak berubah. Tanpa menjalankan SQL 23, pengaturan hanya tersimpan di browser Engineering seperti sebelumnya.
 Pemberitahuan (banner) disembunyikan di balik tanda panah untuk Engineering, Supervisor, dan Other; **Admin** melihat pemberitahuan tampil biasa. Reset Filter tidak menghapus pengaturan bersama.
+
+## Filter Problem (semua menu dashboard)
+Kolom filter **PROBLEM** ada di FTQ (Problem), SCAR (Problem Description), Red Tag (Reason), dan Rework (Jenis Masalah). Bila pilihannya ≤ 30 jenis tampil sebagai dropdown (cocok persis); bila lebih banyak berupa kotak ketik dengan saran (cocok bila mengandung teks, tekan Enter / pilih saran). Berlaku bersama filter lain (tahun, bulan, tanggal, model, family), ikut ke tabel, grafik, KPI, Excel, dan ikut menentukan data lama mana yang dimunculkan lewat **Tampilkan Data Lama**. **Reset Filter** menghapusnya.
+
+## Data lama tidak muncul lagi setelah input
+- Daftar baris yang disembunyikan (Hapus Data) kini disalin ke browser **semua role** setiap kali berhasil dibaca dari tabel `dashboard_view`. Jika tabel gagal dibaca sesaat (jaringan / refresh otomatis), dashboard memakai daftar terakhir itu, tidak menampilkan seluruh isi database.
+- Pembacaan ulang otomatis tidak lagi menimpa perubahan Hapus Data yang sedang dikirim.
+- Bila `supabase/23-dashboard-view.sql` belum dijalankan, Engineering mendapat peringatan bahwa Hapus Data hanya berlaku di browser itu (role/perangkat lain tetap melihat semua data). **Jalankan SQL 23 sekali** di Supabase agar berlaku untuk semua.
+- Data baru (input manual, Input Defect, import) tidak pernah ikut tersembunyi, karena yang disembunyikan hanya baris yang sudah ada saat Hapus Data ditekan.
+
+## ⬇ Excel per Problem + grafik Problem (semua menu)
+- Tombol **⬇ Excel per Problem** (FTQ, SCAR, Red Tag, Rework; role yang boleh export) membuat satu file .xlsx: sheet data sesuai semua filter aktif (termasuk filter Problem), sheet **Grafik Problem** (gambar Pareto + tabel Problem / Jumlah Baris / Qty / % / Kumulatif %), lalu satu sheet per problem (25 terbesar). Butuh internet (ExcelJS dari cdnjs).
+- Dashboard SCAR mendapat grafik batang **Total Scar by Problem** (mengikuti filter). Menu lain sudah punya grafik Problem / Reason / Jenis Masalah.
