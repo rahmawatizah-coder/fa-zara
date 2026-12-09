@@ -20,6 +20,7 @@ const sortRows = rows => rows.map((r, i) => [r, i])
     const nav = performance.getEntriesByType('navigation')[0];
     if (nav && nav.type === 'reload' && sessionStorage.getItem('ftq_user')) {
       sessionStorage.removeItem('ftq_user');
+      Object.keys(sessionStorage).filter(k => k.indexOf('qc_filters_') === 0).forEach(k => sessionStorage.removeItem(k));
       Object.keys(localStorage).filter(k => k.indexOf('sb-') === 0).forEach(k => localStorage.removeItem(k));
     }
   } catch (e) { /* abaikan */ }
@@ -33,7 +34,7 @@ const sb = (window.supabase && !SUPABASE_URL.includes('ISI_'))
 /* ---------- SESI LOGIN (info tampilan; autentikasi asli di Supabase) ---------- */
 const getUser   = () => { try { return JSON.parse(sessionStorage.getItem('ftq_user')); } catch (e) { return null; } };
 const setUser   = u  => sessionStorage.setItem('ftq_user', JSON.stringify(u));
-const clearUser = () => sessionStorage.removeItem('ftq_user');
+const clearUser = () => { sessionStorage.removeItem('ftq_user'); Object.keys(sessionStorage).filter(k => k.indexOf('qc_filters_') === 0).forEach(k => sessionStorage.removeItem(k)); };   // logout juga menghapus filter yang diingat
 
 function requireLogin() {
   const u = getUser();

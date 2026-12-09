@@ -438,6 +438,39 @@
        Open   = Qty Rework = 0               -> belum di-rework */
   let rtLatest = [];   // isi tabel Red Tag Terbaru terakhir (dipakai export Excel)
   let rtDay = '';   // filter hari update di daftar Close & Rework ('' = semua)
+
+  // ---- Ingat filter terakhir saat pindah menu ----
+  // Filter (tahun, bulan, tanggal, problem, dll.), urutan tabel, 'hanya data ganda', dan filter hari Red Tag disimpan per menu
+  // di sessionStorage, jadi saat kembali ke menu yang sama tampilannya sama seperti terakhir diatur. Hilang saat logout / refresh browser
+  // (sesuai perilaku sesi login). 'maxDay' tidak ikut karena sudah punya penyimpanan sendiri (saveRolePrefs).
+  const FKEY = 'qc_filters_' + mod;
+  function saveFilters() {
+    try {
+      const o = {}; Object.keys(st).forEach(k => { if (k !== 'maxDay') o[k] = st[k]; });
+      if (!Object.keys(o).length && !tblSort && !dupOnly && !rtDay) sessionStorage.removeItem(FKEY);
+      else sessionStorage.setItem(FKEY, JSON.stringify({ st: o, tblSort, dupOnly, rtDay }));
+    } catch (e) {}
+  }
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(FKEY) || 'null');
+    if (saved && saved.st) {
+      Object.keys(saved.st).forEach(k => { if (k !== 'maxDay') st[k] = saved.st[k]; });
+      tblSort = saved.tblSort || ''; dupOnly = !!saved.dupOnly; rtDay = saved.rtDay || '';
+    }
+  } catch (e) {}
+  // Setelah data pertama dimuat: buang pilihan filter yang sudah tidak ada di data (mis. data dihapus), supaya tabel tidak kosong tanpa sebab.
+  let filtersChecked = false;
+  function pruneStaleFilters(rows) {
+    if (filtersChecked || !rows.length) return;
+    filtersChecked = true;
+    const has = (get, v) => rows.some(r => get(r) === v);
+    const yr = r => String(r.date || '').slice(0, 4);
+    if (st.year && !has(yr, st.year)) delete st.year;
+    if (st.month && !has(r => String(r.date || '').slice(5, 7), st.month)) delete st.month;
+    cfg.filters.forEach(f => { if (st[f.k] && !has(r => r[f.k], st[f.k])) delete st[f.k]; });
+    if (st.years) { st.years = st.years.filter(y => has(yr, y)); if (!st.years.length) delete st.years; }
+    if (st.problem && st.problemX && !rows.some(r => probVals(r).some(v => v.toLowerCase() === String(st.problem).toLowerCase()))) { delete st.problem; delete st.problemX; }
+  }
   const rtQ = r => Number(r.qty) || 0, rtW = r => Number(r.qtyrework) || 0;
   const rtStatus = r => (rtW(r) <= 0 ? 'Open' : rtW(r) >= rtQ(r) ? 'Close' : 'Rework');
   const newestFirst = rows => rows.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '') || (Number(b._id) || 0) - (Number(a._id) || 0));
@@ -681,6 +714,7 @@
   }
 
   function render() {
+    saveFilters();   // ingat filter terakhir untuk saat pindah menu
     const oldScroll = app.querySelector('.tbl-scroll');
     const keep = oldScroll ? [oldScroll.scrollTop, oldScroll.scrollLeft] : null;
     const optSrc = cleared && fullRows.length ? fullRows : all;   // pilihan filter ikut memuat data yang disembunyikan, supaya bisa dipilih lalu dipulihkan
@@ -1672,6 +1706,7 @@
     if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); attachRwDocs(rows, rwDocs); }
     canonNames(rows);
     fullRows = rows;
+    pruneStaleFilters(rows);
     if (onlyKeys && onlyInfo && onlyKeyFn) onlyInfo.shown = rows.filter(r => onlyKeys.has(onlyKeyFn(r))).length;
     const shown = cleared ? rows.filter(r => !hidden.has(String(r._id))) : rows;
     // tanda-tangan data: SEMUA isi baris ikut dihitung (bukan hanya jumlah & id), supaya edit Qty Rework / Remarks dari halaman lain langsung terlihat
