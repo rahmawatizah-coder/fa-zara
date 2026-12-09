@@ -26,10 +26,16 @@
     return { rows: out, error: null };
   }
   let onlyKeys = null, onlyKeyFn = null, onlyInfo = null;   // tampilkan HANYA baris yang ada di file Excel yang dipilih (onlyInfo = {name, shown, missing})
+  const ROLE_PREF_KEY = 'qc_dashboard_filterprefs_' + mod + '_' + user.role;
+  try { const prefs = JSON.parse(localStorage.getItem(ROLE_PREF_KEY) || '{}'); if (prefs.maxDay) st.maxDay = String(prefs.maxDay); } catch (e) {}
+  function saveRolePrefs() { try { localStorage.setItem(ROLE_PREF_KEY, JSON.stringify({ maxDay: +st.maxDay > 0 ? +st.maxDay : null })); } catch (e) {} }
   const normNo = v => String(v == null ? '' : v).trim().toUpperCase();
   let maxNoteOpen = false;   // keterangan filter batas defect: tertutup (hanya tanda panah) sampai panah diklik
   let tblSort = '', dupOnly = false;   // urutan & filter 'hanya data ganda' khusus Data Table
   let fullRows = [];        // seluruh data dari database (termasuk yang disembunyikan) — dipakai agar filter bisa memilih & memulihkan data lama
+  // Pagination khusus tabel FTQ: data histori dan perhitungan grafik/KPI tetap lengkap.
+  let ftqTablePage = 1;
+  const FTQ_TABLE_PAGE_SIZE = 50;
   let cleared = false;      // true = tampilan sedang dikosongkan lewat tombol Hapus Data (database TIDAK disentuh)
   // id baris yang disembunyikan lewat Hapus Data. Disimpan di browser (per menu) supaya tetap berlaku saat pindah menu / muat ulang halaman.
   const HKEY = 'qc_hidden_' + mod;
@@ -55,10 +61,8 @@
     hidden = new Set(((data && data.hidden) || []).map(String));
     saveLocal();                                            // simpan salinan di browser (semua role) sebagai cadangan bila koneksi/tabel gagal dibaca nanti
     hiddenCount = hidden.size; cleared = hidden.size > 0;
-    if (data && +data.max_day > 0) st.maxDay = String(data.max_day); else delete st.maxDay;
-    const ok = data && data.only_keys;
-    if (ok && ok.keys && ok.keys.length) { onlyKeys = new Set(ok.keys); onlyKeyFn = makeKeyFn(); onlyInfo = { name: ok.name || '', shown: 0, missing: ok.missing || 0 }; }
-    else { onlyKeys = null; onlyKeyFn = null; onlyInfo = null; }
+    // Pengaturan filter (maxDay / Tampilkan dari File) bersifat lokal per role/perangkat.
+    // Hanya daftar baris yang dikosongkan melalui Hapus Data yang dibagikan ke semua role.
   }
   let saving = 0;
   async function saveHidden() {
@@ -69,8 +73,7 @@
     try { await saveShared(); } finally { saving--; }
   }
   async function saveShared() {
-    const rec = { module: mod, hidden: [...hidden], max_day: +st.maxDay > 0 ? +st.maxDay : null,
-      only_keys: onlyKeys ? { name: onlyInfo ? onlyInfo.name : '', keys: [...onlyKeys], missing: onlyInfo ? onlyInfo.missing : 0 } : null,
+    const rec = { module: mod, hidden: [...hidden], max_day: null, only_keys: null,
       updated_by: user.name, updated_at: new Date().toISOString() };
     const { error } = await sb.from('dashboard_view').upsert(rec, { onConflict: 'module' });
     if (error && !viewWarned) { viewWarned = true; toast('Pengaturan tampilan gagal dibagikan ke role lain: ' + (error.message || error), true); }
@@ -88,6 +91,8 @@
     .tbl-card .tbl-scroll{overflow:auto;max-height:min(70vh,620px);cursor:grab;overscroll-behavior:contain;scrollbar-width:thin}
     .tbl-card .tbl-scroll.dragging{cursor:grabbing;user-select:none}
     .tbl-card .tbl-scroll.dragging *{user-select:none}
+    .ftq-pager{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding:12px 16px;border-top:1px solid var(--line);font-size:12px;color:var(--muted)}
+    .ftq-pager-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.ftq-pager-actions .btn{min-height:34px;padding:5px 12px}
     .tbl-card thead th{position:sticky;top:0;z-index:2}
     .tbl-card .head small{color:var(--muted);font-size:12px;font-weight:500}
     .filters .btnrow.wide{grid-column:1/-1;justify-content:flex-end;flex-wrap:wrap}
@@ -695,7 +700,7 @@
 
     const board = !!cfg.board;
     const yset = new Set(st.years || []);
-    const rows = sortRows(all).filter(r => matchFilter(r));
+    const rows = st.zero && mod === 'ftq' ? [] : sortRows(all).filter(r => matchFilter(r));
 
     decorate(rows);
 
@@ -727,6 +732,21 @@
     }
     else if (mod === 'ftq' && tblSort === 'qty') tblRows = tblRows.slice().sort((a, b) => (Number(b.qty) || 0) - (Number(a.qty) || 0));   // qty terbanyak dulu; qty sama tetap terbaru dulu
     if (tblRows !== rows) tblRows.forEach((r, i) => { r._no = i + 1; });
+    // Batasi jumlah baris DOM yang dirender. Semua data tetap tersedia untuk KPI,
+    // grafik, filter, ekspor Excel, dan fitur lain.
+    const ftqPageCount = mod === 'ftq' ? Math.max(1, Math.ceil(tblRows.length / FTQ_TABLE_PAGE_SIZE)) : 1;
+    if (mod === 'ftq') ftqTablePage = Math.min(Math.max(1, ftqTablePage), ftqPageCount);
+    const tableRowsToRender = mod === 'ftq'
+      ? tblRows.slice((ftqTablePage - 1) * FTQ_TABLE_PAGE_SIZE, ftqTablePage * FTQ_TABLE_PAGE_SIZE)
+      : tblRows;
+    const ftqPager = mod === 'ftq' ? `<div class="ftq-pager">
+      <span>Menampilkan <b>${tblRows.length ? ((ftqTablePage - 1) * FTQ_TABLE_PAGE_SIZE + 1).toLocaleString('id-ID') : 0}–${Math.min(ftqTablePage * FTQ_TABLE_PAGE_SIZE, tblRows.length).toLocaleString('id-ID')}</b> dari <b>${tblRows.length.toLocaleString('id-ID')}</b> data</span>
+      <div class="ftq-pager-actions">
+        <button type="button" class="btn" id="ftq-page-prev" ${ftqTablePage <= 1 ? 'disabled' : ''}>‹ Sebelumnya</button>
+        <span>Halaman ${ftqTablePage.toLocaleString('id-ID')} / ${ftqPageCount.toLocaleString('id-ID')}</span>
+        <button type="button" class="btn" id="ftq-page-next" ${ftqTablePage >= ftqPageCount ? 'disabled' : ''}>Berikutnya ›</button>
+      </div>
+    </div>` : '';
     const sortOpts = mod === 'rt'
       ? [['', 'Terbaru (default)'], ['close', 'Status: Close dulu'], ['rework', 'Status: Rework dulu'], ['open', 'Status: Belum rework dulu'], ['dup', 'Data ganda dulu']]
       : mod === 'ftq' ? [['', 'Default'], ['qty', 'Qty terbanyak dulu']] : null;
@@ -858,14 +878,13 @@
         <div class="chart"><h4>Total Scar by Plant</h4><div class="gbox"><canvas id="b-plant"></canvas></div></div>
         <div class="chart"><h4>Ringkasan Close Date <small style="text-transform:none;letter-spacing:0;color:var(--muted);font-weight:400">· klik untuk detail</small></h4><div class="cs-grid" id="b-closesum"></div></div>
       </div>
-      <div class="b-row b4"><div class="chart"><h4>Total Scar by Problem${board ? probBars.n > 7 ? ' <span class="hint">· ' + probBars.n + ' item — geser/drag ke bawah</span>' : '' : ''}</h4><div class="bars-scroll dscroll">${probBars.html}</div></div></div>
     </div>`;
     const top3HTML = (!cfg.top3 || board) ? '' : top3Cards(rows);
 
     app.innerHTML = topbar(cfg.name + ' Dashboard', nav) + `<div class="page">
       <div class="filters"${board ? ' style="grid-template-columns:1fr;padding:12px 20px"' : ''}>
         ${board ? `<div style="max-width:380px">${probCell}</div>` : filterCells}
-        <div class="btnrow wide"><button class="btn" id="f-reset">Reset Filter</button>${isEng() ? '<button class="btn" id="f-fromfile" title="Tampilkan hanya data yang ada di file Excel (data diambil dari database, tidak upload ulang)">📄 Tampilkan dari File</button><input type="file" id="f-fromfile-in" accept=".xlsx,.xls,.csv" hidden>' : ''}<button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button><button class="btn green" id="f-xprob" title="Excel berisi data sesuai filter, grafik Pareto Problem, dan satu sheet per problem">⬇ Excel per Problem</button>' + (mod === 'ftq' ? '<button class="btn green" id="f-xpareto" title="Excel berisi tabel data + grafik Pareto (Model, Problem, Family)">⬇ Excel + Grafik</button>' : '') : ''}</div>
+        <div class="btnrow wide"><button class="btn" id="f-reset">Reset Filter</button>${isEng() ? '<button class="btn" id="f-fromfile" title="Tampilkan hanya data yang ada di file Excel (data diambil dari database, tidak upload ulang)">📄 Tampilkan dari File</button><input type="file" id="f-fromfile-in" accept=".xlsx,.xls,.csv" hidden>' : ''}<button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? (mod === 'ftq' ? '<label class="export-choice" style="display:inline-flex;align-items:center;gap:6px"><select id="f-export-mode" class="inp" style="width:auto;min-width:210px"><option value="all-weekly">Excel keseluruhan + grafik mingguan</option><option value="by-problem">Excel per Problem (sesuai filter)</option></select><button class="btn green" id="f-export">⬇ Export</button></label>' : '<button class="btn green" id="f-export">⬇ Excel</button>') : ''}</div>
       </div>
       ${noteBlock}
       ${kpiUpto ? `<div class="new-note" style="margin-right:8px;background:#FFF4E5;border-color:#F3D3A5;color:#8A5A12"><i style="background:#CD7925"></i>Kartu total = kumulatif sampai ${fmtDate(kpiUpto)}, hanya yang BELUM close (${kpiRows.length} red tag) · klik kartu untuk melihat daftarnya</div>` : ''}
@@ -886,13 +905,18 @@
         <div class="chart"><h4>Tren per Bulan</h4><div class="gbox"><canvas id="g-trend"></canvas></div></div>
         <div class="chart"><h4>${esc(cfg.pie ? cfg.pie.t : 'Komposisi — ' + cfg.charts[0].t)}</h4><div class="pie-wrap col"><div class="gbox"><canvas id="g-pie"></canvas></div><div class="pie-legend dscroll" id="g-pie-lg"></div></div></div>
       </div>`}`}
-      <div class="tbl-card tbl-${mod}"><div class="head">Data Table (${tblRows.length} baris)<small>geser / drag tabel (atas-bawah & kiri-kanan) untuk melihat semua data</small>${sortCtl}${canDelete() ? '<button type="button" class="btn danger" id="f-delsel" disabled>Hapus Terpilih (0)</button>' : ''}</div>${renderTable(tblCfg, tblRows, canDelete() ? { select: true, edit: true } : undefined)}</div>
+      <div class="tbl-card tbl-${mod}"><div class="head">Data Table (${tblRows.length.toLocaleString('id-ID')} baris)<small>${mod === 'ftq' ? '50 baris per halaman · grafik dan KPI tetap menghitung seluruh data sesuai filter' : 'geser / drag tabel (atas-bawah & kiri-kanan) untuk melihat semua data'}</small>${sortCtl}${canDelete() ? '<button type="button" class="btn danger" id="f-delsel" disabled>Hapus Terpilih (0)</button>' : ''}</div>${renderTable(tblCfg, tableRowsToRender, canDelete() ? { select: true, edit: true } : undefined)}${ftqPager}</div>
     </div>`;
 
     bindCommon();
+    if (mod === 'ftq') {
+      const prev = $('#ftq-page-prev'), next = $('#ftq-page-next');
+      if (prev) prev.addEventListener('click', () => { if (ftqTablePage > 1) { ftqTablePage--; render(); } });
+      if (next) next.addEventListener('click', () => { if (ftqTablePage < ftqPageCount) { ftqTablePage++; render(); } });
+    }
     { const ts = $('#t-sort'), td = $('#t-dup');
-      if (ts) ts.addEventListener('change', () => { tblSort = ts.value; render(); });
-      if (td) td.addEventListener('change', () => { dupOnly = td.checked; render(); }); }
+      if (ts) ts.addEventListener('change', () => { tblSort = ts.value; if (mod === 'ftq') ftqTablePage = 1; render(); });
+      if (td) td.addEventListener('change', () => { dupOnly = td.checked; if (mod === 'ftq') ftqTablePage = 1; render(); }); }
     app.querySelectorAll('[data-dq]').forEach(b => b.addEventListener('click', () => {
       const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
       const now = new Date(), q = b.dataset.dq;
@@ -901,13 +925,14 @@
         st.dTo = iso(now);
         st.dFrom = q === 'today' ? iso(now) : q === 'month' ? iso(new Date(now.getFullYear(), now.getMonth(), 1)) : iso(new Date(now.getFullYear(), now.getMonth(), now.getDate() - (+q - 1)));
       }
+      if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; }
       render();
     }));
-    app.querySelectorAll('input[data-b]').forEach(i => i.addEventListener('change', async () => { st[i.dataset.b] = i.value; if (i.dataset.b === 'maxDay') { if (!(+i.value > 0)) delete st.maxDay; await saveHidden(); } render(); }));
+    app.querySelectorAll('input[data-b]').forEach(i => i.addEventListener('change', async () => { st[i.dataset.b] = i.value; if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; } if (i.dataset.b === 'maxDay') { if (!(+i.value > 0)) delete st.maxDay; saveRolePrefs(); } render(); }));
     app.querySelectorAll('.chip[data-year]').forEach(b => b.addEventListener('click', () => {
       const y = b.dataset.year, cur = new Set(st.years || []);
       cur.has(y) ? cur.delete(y) : cur.add(y);
-      st.years = [...cur]; render();
+      st.years = [...cur]; if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; } render();
     }));
     app.querySelectorAll('[data-rtday]').forEach(b => b.addEventListener('click', () => { st.rtDate = b.dataset.rtday; render(); }));
     app.querySelectorAll('.kpi[data-kpi]').forEach(k => k.addEventListener('click', () => showRtDetail(kpiOpen, 'Rework', rtEvents, 'Red Tag Belum Close sampai ' + fmtDate(kpiUpto), ['Close'])));
@@ -921,21 +946,26 @@
       const v = el.value.trim();
       if (v) { st.problem = v; if (el.dataset.pf === 'x') st.problemX = '1'; else delete st.problemX; }
       else { delete st.problem; delete st.problemX; }
+      if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; }
       render();
     }));
-    app.querySelectorAll('select[data-f]').forEach(s => s.addEventListener('change', () => { st[s.dataset.f] = s.value; render(); }));
+    app.querySelectorAll('select[data-f]').forEach(s => s.addEventListener('change', () => { st[s.dataset.f] = s.value; if (mod === 'ftq') { delete st.zero; ftqTablePage = 1; } render(); }));
     { const fb = $('#f-fromfile'), fi = $('#f-fromfile-in');
       if (fb && fi) { fb.addEventListener('click', () => fi.click()); fi.addEventListener('change', () => { const f = fi.files[0]; fi.value = ''; if (f) showOnlyFromFile(f); }); }
       const off = $('#f-onlyoff'); if (off) off.addEventListener('click', showAllAgain); }
-    { const mo = $('#f-maxoff'); if (mo) mo.addEventListener('click', async () => { delete st.maxDay; await saveHidden(); render(); });
+    { const mo = $('#f-maxoff'); if (mo) mo.addEventListener('click', () => { delete st.maxDay; saveRolePrefs(); render(); });
       const mt = $('#f-maxtoggle'); if (mt) mt.addEventListener('click', () => { maxNoteOpen = !maxNoteOpen; render(); }); }
-    $('#f-reset').addEventListener('click', () => { const keep = st.maxDay; Object.keys(st).forEach(k => delete st[k]); if (keep) st.maxDay = keep; render(); });   // batas defect = pengaturan bersama, tidak ikut direset
+    $('#f-reset').addEventListener('click', () => { if (mod === 'ftq') { ftqTablePage = 1; Object.keys(st).forEach(k => delete st[k]); st.zero = true; } else { const keep = st.maxDay; Object.keys(st).forEach(k => delete st[k]); if (keep) st.maxDay = keep; } render(); });
     $('#f-refresh').addEventListener('click', onRefreshClick);
     { const b = $('#f-showold'); if (b) b.addEventListener('click', showOldData); }
-    { const xq = $('#f-xprob'); if (xq) xq.addEventListener('click', () => exportByProblem(rows)); }
-    { const xp = $('#f-xpareto'); if (xp) xp.addEventListener('click', () => exportWithPareto(rows)); }
     const ex = $('#f-export');
-    if (ex) ex.addEventListener('click', () => (mod === 'rt' && !board) ? rtExportDialog(rowsExt, rtEvents, () => exportExcel(mod, rows)) : exportExcel(mod, rows));
+    if (ex) ex.addEventListener('click', async () => {
+      if (mod === 'ftq') {
+        const mode = ($('#f-export-mode') || {}).value || 'all-weekly';
+        if (mode === 'by-problem') await exportByProblem(rows);
+        else await exportFTQAllWeekly(fullRows);
+      } else (mod === 'rt' && !board) ? rtExportDialog(rowsExt, rtEvents, () => exportExcel(mod, rows)) : exportExcel(mod, rows);
+    });
     const cl = $('#f-clear');
     if (cl) cl.addEventListener('click', () => {
       if (user.role !== 'input') return;               // lapis 1 (tampilan); lapis 2: verifyEngineering() saat konfirmasi
@@ -1039,8 +1069,73 @@
     g.fillStyle = '#6b7280'; g.font = '11px Arial'; g.textAlign = 'left'; g.fillText('Qty', 8, T - 12); g.textAlign = 'right'; g.fillText('Kumulatif %', W - 8, T - 12);
     return cv.toDataURL('image/png');
   }
+  // FTQ: ekspor seluruh histori tanpa filter dalam satu sheet + grafik jumlah defect per minggu.
+  async function exportFTQAllWeekly(list) {
+    if (!list || !list.length) { toast('Belum ada data FTQ untuk diekspor.', true); return; }
+    toast('Menyiapkan Excel keseluruhan + grafik mingguan…');
+    try {
+      await loadScript('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js');
+      const cols = xlColumns('ftq');
+      const val = (c, r) => {
+        let v = r[c.k] ?? '';
+        if (c.k === 'serial' && String(v).trim() === '') v = 'N/A';
+        if (c.k === 'shift') { const m = /^Shift\s+(\d+)$/i.exec(String(v)); if (m) v = Number(m[1]); }
+        return v;
+      };
+      const wb = new ExcelJS.Workbook();
+      const ws = wb.addWorksheet('FTQ Keseluruhan');
+      const header = ws.addRow(cols.map(c => c.h));
+      header.font = { bold: true, color: { argb: 'FF1F2937' } };
+      header.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE7CF' } }; });
+      list.slice().sort((a,b) => String(a.date || '').localeCompare(String(b.date || ''))).forEach(r => ws.addRow(cols.map(c => val(c,r))));
+      ws.columns.forEach((c,i) => { c.width = Math.min(36, Math.max(10, String(cols[i].h).length + 2)); });
+      ws.views = [{ state: 'frozen', ySplit: 1 }];
+
+      // ISO week grouping: total Qty defect per week, independent from dashboard filters.
+      const weekMap = new Map();
+      const isoWeek = value => {
+        const d = new Date(String(value).slice(0,10) + 'T00:00:00');
+        if (Number.isNaN(d.getTime())) return null;
+        const u = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()));
+        const day = u.getUTCDay() || 7; u.setUTCDate(u.getUTCDate() + 4 - day);
+        const yearStart = new Date(Date.UTC(u.getUTCFullYear(),0,1));
+        const week = Math.ceil((((u - yearStart) / 86400000) + 1) / 7);
+        return { key: u.getUTCFullYear() + '-W' + String(week).padStart(2,'0'), label: 'Minggu ' + week + ' (' + u.getUTCFullYear() + ')' };
+      };
+      list.forEach(r => { const w = isoWeek(r.date); if (!w) return; const x = weekMap.get(w.key) || { label: w.label, qty: 0 }; x.qty += Number(r.qty) || 0; weekMap.set(w.key,x); });
+      const weeks = [...weekMap.entries()].sort((a,b) => a[0].localeCompare(b[0])).map(x => x[1]);
+      const startCol = cols.length + 2;
+      ws.getCell(1,startCol).value = 'JUMLAH DEFECT PER MINGGU';
+      ws.getCell(1,startCol).font = { bold: true, size: 14 };
+      ws.getCell(3,startCol).value = 'Periode'; ws.getCell(3,startCol+1).value = 'Jumlah Defect';
+      [startCol,startCol+1].forEach(c => { ws.getCell(3,c).font = { bold: true }; ws.getCell(3,c).fill = { type:'pattern',pattern:'solid',fgColor:{argb:'FFFCE7CF'} }; });
+      weeks.forEach((w,i) => { ws.getCell(4+i,startCol).value = w.label; ws.getCell(4+i,startCol+1).value = w.qty; });
+      ws.getColumn(startCol).width = 24; ws.getColumn(startCol+1).width = 18;
+
+      // Buat grafik PNG dari data mingguan dan tempel pada sheet yang sama.
+      if (weeks.length && document.createElement('canvas').getContext) {
+        const cv = document.createElement('canvas'); cv.width = 1200; cv.height = 560;
+        const g = cv.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0,0,cv.width,cv.height);
+        g.fillStyle = '#1f2937'; g.font = 'bold 26px Arial'; g.fillText('Jumlah Defect per Minggu', 60, 42);
+        const L=70,R=35,T=85,B=135,W=cv.width-L-R,H=cv.height-T-B;
+        const max=Math.max(1,...weeks.map(x=>x.qty));
+        g.strokeStyle='#e5e7eb'; g.fillStyle='#64748b'; g.font='14px Arial';
+        for(let i=0;i<=5;i++){const y=T+H-H*i/5;g.beginPath();g.moveTo(L,y);g.lineTo(L+W,y);g.stroke();g.textAlign='right';g.fillText(String(Math.round(max*i/5)),L-10,y+4);}
+        const slot=W/weeks.length,bw=Math.max(4,Math.min(38,slot*.62));
+        weeks.forEach((w,i)=>{const x=L+slot*i+slot/2,h=H*w.qty/max;g.fillStyle='#5BB8F0';g.fillRect(x-bw/2,T+H-h,bw,h);g.fillStyle='#1f2937';g.textAlign='center';g.font='12px Arial';g.fillText(String(w.qty),x,T+H-h-8);g.save();g.translate(x+4,T+H+14);g.rotate(-Math.PI/4);g.textAlign='right';g.fillText(w.label,0,0);g.restore();});
+        const img=wb.addImage({base64:cv.toDataURL('image/png'),extension:'png'});
+        ws.addImage(img,{tl:{col:startCol-1,row:weeks.length+6},ext:{width:960,height:448}});
+      }
+      const buf=await wb.xlsx.writeBuffer();
+      const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
+      a.download='FTQ_Keseluruhan_Grafik_Mingguan_'+today()+'.xlsx';a.click();
+      setTimeout(()=>URL.revokeObjectURL(a.href),30000);
+      toast('Excel FTQ keseluruhan + grafik mingguan berhasil diunduh ✔');
+    } catch(e) { console.error(e); toast('Ekspor FTQ gagal: '+(e.message||e),true); }
+  }
+
   // ---------- EXCEL PER PROBLEM (semua menu) ----------
-  // Sheet 1 = data sesuai filter aktif (termasuk filter Problem); sheet "Grafik Problem" = Pareto + tabel; lalu satu sheet per problem (maks. 25 terbesar).
+  // Sheet 1 = data sesuai filter aktif; sheet "Grafik Mingguan" = jumlah Qty per minggu pada periode/filter aktif; lalu satu sheet per problem (maks. 25 terbesar).
   async function exportByProblem(list) {
     if (!list.length) { toast('Tidak ada data untuk diexport.', true); return; }
     toast('Menyiapkan Excel per Problem…');
@@ -1067,20 +1162,31 @@
     const tot = entries.reduce((a, e) => a + e[1], 0) || 1;
     const dates = list.map(r => String(r.date || '').slice(0, 10)).filter(Boolean).sort();
     const period = dates.length ? dates[0] + ' s/d ' + dates[dates.length - 1] : '';
-    const wp = wb.addWorksheet('Grafik Problem');
-    wp.columns = [{ width: 40 }, { width: 14 }, { width: 12 }, { width: 10 }, { width: 14 }];
-    const id = wb.addImage({ base64: paretoPNG('Pareto Problem — ' + cfg.name + (st.problem ? ' (' + st.problem + ')' : ''), period + ' · total ' + (hasQty ? 'qty ' : 'baris ') + tot.toLocaleString('id-ID'), entries), extension: 'png' });
-    wp.addImage(id, { tl: { col: 0, row: 0 }, ext: { width: 960, height: 480 } });
-    const rr = 26;
-    ['Problem', 'Jumlah Baris', hasQty ? 'Qty' : 'Jumlah', '%', 'Kumulatif %'].forEach((h, i) => { const cell = wp.getCell(rr, i + 1); cell.value = h; cell.font = { bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE7CF' } }; });
-    let cum = 0;
-    entries.forEach(([k, v], i) => {
-      cum += v;
-      wp.getCell(rr + 1 + i, 1).value = k; wp.getCell(rr + 1 + i, 2).value = groups.get(k).rows.length; wp.getCell(rr + 1 + i, 3).value = v;
-      const a = wp.getCell(rr + 1 + i, 4); a.value = v / tot; a.numFmt = '0.0%';
-      const b = wp.getCell(rr + 1 + i, 5); b.value = cum / tot; b.numFmt = '0.0%';
-    });
-    const used = new Set(['data', 'grafik problem', cfg.name.toLowerCase()]);
+    // Grafik ekspor mengikuti rentang/filter aktif dan menjumlahkan Qty per minggu.
+    const weekly = new Map();
+    const getWeek = value => {
+      const d = new Date(String(value).slice(0,10) + 'T00:00:00'); if (Number.isNaN(d.getTime())) return null;
+      const u = new Date(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())); const day = u.getUTCDay() || 7; u.setUTCDate(u.getUTCDate() + 4 - day);
+      const start = new Date(Date.UTC(u.getUTCFullYear(),0,1)); const no = Math.ceil((((u-start)/86400000)+1)/7);
+      return { key: u.getUTCFullYear() + '-W' + String(no).padStart(2,'0'), label: 'Minggu ' + no + ' (' + u.getUTCFullYear() + ')' };
+    };
+    list.forEach(r => { const w = getWeek(r.date); if (!w) return; const v = weekly.get(w.key) || { label:w.label, qty:0 }; v.qty += Number(r.qty)||0; weekly.set(w.key,v); });
+    const weeks = [...weekly.entries()].sort((a,b)=>a[0].localeCompare(b[0])).map(x=>x[1]);
+    const wp = wb.addWorksheet('Grafik Mingguan');
+    wp.columns = [{ width: 28 }, { width: 18 }];
+    wp.getCell(1,1).value = 'Jumlah Defect per Minggu'; wp.getCell(1,1).font = { bold:true, size:16 };
+    wp.getCell(3,1).value = 'Periode'; wp.getCell(3,2).value = 'Jumlah Defect';
+    [1,2].forEach(c => { wp.getCell(3,c).font={bold:true}; wp.getCell(3,c).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFFCE7CF'}}; });
+    weeks.forEach((w,i)=>{wp.getCell(4+i,1).value=w.label;wp.getCell(4+i,2).value=w.qty;});
+    if (weeks.length) {
+      const cv=document.createElement('canvas'); cv.width=1100; cv.height=500; const g=cv.getContext('2d');
+      g.fillStyle='#fff';g.fillRect(0,0,cv.width,cv.height);g.fillStyle='#1f2937';g.font='bold 24px Arial';g.fillText('Jumlah Defect per Minggu · '+period,55,38);
+      const L=65,R=30,T=75,B=125,W=cv.width-L-R,H=cv.height-T-B,max=Math.max(1,...weeks.map(x=>x.qty));
+      for(let i=0;i<=5;i++){const y=T+H-H*i/5;g.strokeStyle='#e5e7eb';g.beginPath();g.moveTo(L,y);g.lineTo(L+W,y);g.stroke();g.fillStyle='#64748b';g.font='12px Arial';g.textAlign='right';g.fillText(String(Math.round(max*i/5)),L-8,y+4);}
+      const slot=W/weeks.length,bw=Math.max(4,Math.min(36,slot*.6));weeks.forEach((w,i)=>{const x=L+slot*i+slot/2,h=H*w.qty/max;g.fillStyle='#5BB8F0';g.fillRect(x-bw/2,T+H-h,bw,h);g.fillStyle='#1f2937';g.textAlign='center';g.font='12px Arial';g.fillText(String(w.qty),x,T+H-h-7);g.save();g.translate(x+3,T+H+12);g.rotate(-Math.PI/4);g.textAlign='right';g.fillText(w.label,0,0);g.restore();});
+      const image=wb.addImage({base64:cv.toDataURL('image/png'),extension:'png'});wp.addImage(image,{tl:{col:3,row:0},ext:{width:880,height:400}});
+    }
+    const used = new Set(['data', 'grafik mingguan', cfg.name.toLowerCase()]);
     entries.slice(0, 25).forEach(([k], i) => {
       let nm = String(k).replace(/[\\\/?*\[\]:]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 28) || 'Problem';
       nm = (i + 1) + '. ' + nm;
@@ -1096,58 +1202,6 @@
     a.click();
     toast('Excel per Problem diunduh ✔' + (entries.length > 25 ? ' (25 problem terbesar punya sheet sendiri)' : ''));
   }
-  async function exportWithPareto(list) {
-    if (!list.length) { toast('Tidak ada data untuk diexport.', true); return; }
-    toast('Menyiapkan Excel + grafik Pareto…');
-    try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'); }
-    catch (e) { toast('Library ExcelJS tidak bisa dimuat (offline?). Gunakan tombol Excel biasa.', true); return; }
-    decorate(list);
-    const cols = xlColumns(mod);
-    const val = (c, r) => {
-      let v = r[c.k] ?? '';
-      if (mod === 'ftq' && c.k === 'serial' && String(v).trim() === '') v = 'N/A';
-      if (mod === 'ftq' && c.k === 'shift') { const m = /^Shift\s+(\d+)$/i.exec(String(v)); if (m) v = Number(m[1]); }
-      return v;
-    };
-    const wb = new ExcelJS.Workbook();
-    const ws = wb.addWorksheet(cfg.name);
-    const hr = ws.addRow(cols.map(c => c.h));
-    hr.font = { bold: true }; hr.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE7CF' } }; });
-    list.forEach(r => ws.addRow(cols.map(c => val(c, r))));
-    ws.columns.forEach((c, i) => { c.width = Math.min(42, Math.max(10, String(cols[i].h).length + 2)); });
-    ws.views = [{ state: 'frozen', ySplit: 1 }];
-    const dates = list.map(r => String(r.date || '').slice(0, 10)).filter(Boolean).sort();
-    const period = dates.length ? dates[0] + ' s/d ' + dates[dates.length - 1] : '';
-    const wp = wb.addWorksheet('Pareto');
-    wp.columns = [{ width: 34 }, { width: 12 }, { width: 12 }, { width: 16 }];
-    let r0 = 1;
-    cfg.charts.forEach(c => {
-      const m = new Map();
-      list.forEach(r => { const k = r[c.k]; if (k) m.set(k, (m.get(k) || 0) + (c.sum ? (Number(r[c.sum]) || 0) : 1)); });
-      const entries = [...m].sort((a, b) => b[1] - a[1]);
-      if (!entries.length) return;
-      const tot = entries.reduce((a, e) => a + e[1], 0);
-      const id = wb.addImage({ base64: paretoPNG('Pareto — ' + c.t.replace(/^Defect by /i, 'Defect per '), period + ' · total ' + tot.toLocaleString('id-ID'), entries), extension: 'png' });
-      wp.addImage(id, { tl: { col: 0, row: r0 - 1 }, ext: { width: 960, height: 480 } });
-      const rr = r0 + 25;
-      ['Kategori', 'Qty', '%', 'Kumulatif %'].forEach((h, i) => { const cell = wp.getCell(rr, i + 1); cell.value = h; cell.font = { bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE7CF' } }; });
-      let cum = 0;
-      entries.forEach(([k, v], i) => {
-        cum += v;
-        wp.getCell(rr + 1 + i, 1).value = k; wp.getCell(rr + 1 + i, 2).value = v;
-        const a = wp.getCell(rr + 1 + i, 3); a.value = v / tot; a.numFmt = '0.0%';
-        const b = wp.getCell(rr + 1 + i, 4); b.value = cum / tot; b.numFmt = '0.0%';
-      });
-      r0 = rr + entries.length + 4;
-    });
-    const buf = await wb.xlsx.writeBuffer();
-    const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
-    a.download = cfg.name.replace(/\s+/g, '_') + '_Pareto_' + today() + '.xlsx';
-    a.click();
-    toast('Excel + grafik Pareto diunduh ✔');
-  }
-
   // Daftar/tabel bisa di-drag (klik tahan lalu tarik) ke segala arah, selain scroll mouse/trackpad/sentuh biasa
   function enableDragScroll(el) {
     if (el._drag) return; el._drag = true;
@@ -1631,11 +1685,15 @@
   const refresh = () => reload(true);
 
   // Data selalu mengikuti database: muat ulang saat halaman kembali dilihat (mis. setelah hapus/input di halaman lain)
-  const stale = () => !document.hidden && Date.now() - lastLoad > 8000 && !$('.cd-overlay') && !$('.dx-ov') && !$('#imp-modal');
+  // FTQ memiliki histori dan relasi rework yang lebih besar. Hindari fetch + hitung ulang
+  // terlalu sering; refresh manual tetap tersedia. Modul lain mempertahankan interval lama.
+  const refreshAge = mod === 'ftq' ? 60000 : 8000;
+  const refreshInterval = mod === 'ftq' ? 120000 : 30000;
+  const stale = () => !document.hidden && Date.now() - lastLoad > refreshAge && !$('.cd-overlay') && !$('.dx-ov') && !$('#imp-modal');
   window.addEventListener('pageshow', e => { if (e.persisted) reload(false); });
   document.addEventListener('visibilitychange', () => { if (stale()) reload(false); });
   window.addEventListener('focus', () => { if (stale()) reload(false); });
-  setInterval(() => { if (stale()) reload(false); }, 30000);
+  setInterval(() => { if (stale()) reload(false); }, refreshInterval);
 
   // Tampilan awal sambil memuat data
   app.innerHTML = topbar(cfg.name + ' Dashboard', nav) + '<div class="page"><div class="empty" style="padding:40px">Memuat data...</div></div>';
