@@ -34,8 +34,41 @@
   // id baris yang disembunyikan lewat Hapus Data. Disimpan di browser (per menu) supaya tetap berlaku saat pindah menu / muat ulang halaman.
   const HKEY = 'qc_hidden_' + mod;
   const loadHidden = () => { try { return new Set((JSON.parse(localStorage.getItem(HKEY)) || []).map(String)); } catch (e) { return new Set(); } };
-  const saveHidden = () => { try { hidden.size ? localStorage.setItem(HKEY, JSON.stringify([...hidden])) : localStorage.removeItem(HKEY); } catch (e) {} };
-  let hidden = loadHidden();
+  // Pengaturan tampilan (baris disembunyikan, batas defect, tampilkan dari file) disimpan di Supabase tabel dashboard_view
+  // dan DIIKUTI SEMUA ROLE; hanya Engineering ('input') yang boleh mengubah. Bila tabel belum dibuat (SQL 23 belum dijalankan),
+  // dipakai penyimpanan lokal di browser seperti sebelumnya.
+  let viewShared = false, viewWarned = false;
+  const isEng = () => user.role === 'input';
+  const saveLocal = () => { try { hidden.size ? localStorage.setItem(HKEY, JSON.stringify([...hidden])) : localStorage.removeItem(HKEY); } catch (e) {} };
+  function makeKeyFn() {
+    const api = window.FtqImportAPI;
+    if (mod === 'ftq') return r => (api ? api.keyOf(r) : '');
+    if (mod === 'rt') return r => (api ? api.rtKey(r) : '');
+    return r => normNo(r.no);
+  }
+  async function loadView() {
+    if (!dbReady() || !sb) return;
+    const { data, error } = await sb.from('dashboard_view').select('*').eq('module', mod).maybeSingle();
+    if (error) { viewShared = false; return; }              // tabel belum ada -> mode lokal
+    viewShared = true;
+    hidden = new Set(((data && data.hidden) || []).map(String));
+    hiddenCount = hidden.size; cleared = hidden.size > 0;
+    if (data && +data.max_day > 0) st.maxDay = String(data.max_day); else delete st.maxDay;
+    const ok = data && data.only_keys;
+    if (ok && ok.keys && ok.keys.length) { onlyKeys = new Set(ok.keys); onlyKeyFn = makeKeyFn(); onlyInfo = { name: ok.name || '', shown: 0, missing: ok.missing || 0 }; }
+    else { onlyKeys = null; onlyKeyFn = null; onlyInfo = null; }
+  }
+  async function saveHidden() {
+    if (!isEng()) return;
+    saveLocal();
+    if (!viewShared) return;
+    const rec = { module: mod, hidden: [...hidden], max_day: +st.maxDay > 0 ? +st.maxDay : null,
+      only_keys: onlyKeys ? { name: onlyInfo ? onlyInfo.name : '', keys: [...onlyKeys], missing: onlyInfo ? onlyInfo.missing : 0 } : null,
+      updated_by: user.name, updated_at: new Date().toISOString() };
+    const { error } = await sb.from('dashboard_view').upsert(rec, { onConflict: 'module' });
+    if (error && !viewWarned) { viewWarned = true; toast('Pengaturan tampilan gagal dibagikan ke role lain: ' + (error.message || error), true); }
+  }
+  let hidden = loadHidden();   // nilai awal dari browser; diganti data bersama dari database begitu tabel dashboard_view terbaca
   let hiddenCount = hidden.size;
   cleared = hidden.size > 0;
   let sig = '';             // "sidik jari" data terakhir, supaya auto-refresh tidak menggambar ulang bila tidak ada perubahan
@@ -50,13 +83,13 @@
     .tbl-card .tbl-scroll.dragging *{user-select:none}
     .tbl-card thead th{position:sticky;top:0;z-index:2}
     .tbl-card .head small{color:var(--muted);font-size:12px;font-weight:500}
-    .filters .btnrow.wide{grid-column:1/-1;justify-content:flex-end}
-    .filters .btnrow.wide .btn,.filters .btnrow.wide #f-clear{flex:0 0 auto;white-space:nowrap;padding:0 18px}
+    .filters .btnrow.wide{grid-column:1/-1;justify-content:flex-end;flex-wrap:wrap}
+    .filters .btnrow.wide .btn,.filters .btnrow.wide #f-clear{flex:0 0 auto;white-space:nowrap;padding:0 18px;min-height:40px}
     .tbl-card .head{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
     .tbl-card .head .btn{margin-left:auto;padding:6px 14px}
     .bar-row.click{cursor:pointer;border-radius:6px}.bar-row.click:hover{background:var(--soft)}
     .pie-legend div[data-ck]{cursor:pointer;border-radius:5px}.pie-legend div[data-ck]:hover{background:var(--soft)}
-    .mx-wrap{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px}.mx-wrap .clear-banner{margin:0;flex:1}
+    .mx-wrap{display:flex;align-items:flex-start;gap:8px;margin-bottom:10px}.mx-wrap .mx-list{flex:1}.mx-wrap .clear-banner{margin:0 0 8px}
     .mx-arrow{all:unset;cursor:pointer;width:22px;height:22px;display:flex;align-items:center;justify-content:center;border-radius:6px;font-size:17px;line-height:1;color:var(--muted);opacity:.35;flex:none}
     .mx-arrow:hover{opacity:.85}
     .clear-banner{background:#FFF6D6;border:1px solid #F0D27A;color:#7A5A00;border-radius:10px;padding:12px 18px;margin-bottom:18px;font-size:13px}
@@ -123,16 +156,17 @@
     /* Red Tag: kolom NO, Versigent Part Number, Qty (Pcs), Reason, Remarks, Qty Rework dikecilkan (teks turun ke baris bawah) */
     .tbl-rt th,.rt-sec th,.rt-dsec th{white-space:normal;line-height:1.2;vertical-align:bottom}
     .tbl-rt .c-_no,.tbl-rt .c-no,.rt-sec .c-_no,.rt-sec .c-no,.rt-dsec .c-no{width:42px;min-width:42px;max-width:50px;padding-left:8px;padding-right:6px;font-size:12.5px}
-    .tbl-rt .c-aptivpn,.rt-sec .c-aptivpn,.rt-dsec .c-aptivpn{width:88px;min-width:88px;max-width:100px;padding-left:6px;padding-right:6px;font-size:12px;white-space:normal;overflow-wrap:break-word}
-    .tbl-rt .c-qty,.rt-sec .c-qty,.rt-dsec .c-qty,.tbl-rt .c-qtyrework,.rt-sec .c-qtyrework,.rt-dsec .c-qtyrework{width:54px;min-width:54px;max-width:60px;padding-left:6px;padding-right:6px;font-size:12.5px}
-    .tbl-rt .c-reason,.rt-sec .c-reason,.rt-dsec .c-reason{width:104px;min-width:104px;max-width:120px;padding-left:6px;padding-right:6px;font-size:12.5px;white-space:normal;overflow-wrap:break-word}
-    .tbl-rt .c-remarks,.rt-sec .c-remarks,.rt-dsec .c-remarks{width:112px;min-width:112px;max-width:130px;padding-left:6px;padding-right:6px;font-size:12.5px;white-space:normal;overflow-wrap:break-word}
-    .tsort{display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13px;font-weight:500;color:var(--muted)}
+    .tbl-rt .c-aptivpn,.rt-sec .c-aptivpn,.rt-dsec .c-aptivpn{width:90px;min-width:90px;max-width:104px;padding-left:6px;padding-right:6px;font-size:12px;white-space:normal;overflow-wrap:break-word}
+    .tbl-rt .c-harness,.rt-sec .c-harness,.rt-dsec .c-harness{width:104px;min-width:96px;max-width:124px;padding-left:6px;padding-right:6px;font-size:12px;white-space:normal;overflow-wrap:break-word;line-height:1.35}
+    .tbl-rt .c-qty,.rt-sec .c-qty,.rt-dsec .c-qty,.tbl-rt .c-qtyrework,.rt-sec .c-qtyrework,.rt-dsec .c-qtyrework{width:64px;min-width:64px;max-width:74px;padding-left:6px;padding-right:6px;font-size:12.5px}
+    .tbl-rt .c-reason,.rt-sec .c-reason,.rt-dsec .c-reason{width:150px;min-width:140px;max-width:180px;padding-left:8px;padding-right:8px;font-size:12.5px;white-space:normal;overflow-wrap:break-word;line-height:1.4}
+    .tbl-rt .c-remarks,.rt-sec .c-remarks,.rt-dsec .c-remarks{width:140px;min-width:130px;max-width:170px;padding-left:8px;padding-right:8px;font-size:12.5px;white-space:normal;overflow-wrap:break-word;line-height:1.4}
+    .tbl-rt td,.rt-sec td,.rt-dsec td{vertical-align:middle}
+    .tsort{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;font-size:13px;font-weight:500;color:var(--muted)}
     .tsort select{height:34px;padding:4px 10px;border:1px solid var(--line);border-radius:8px;font:inherit;color:var(--ink,#1f2937);background:#fff}
-    .tsort label{display:flex;align-items:center;gap:6px}
-    .tsort .tdupinfo{color:#B42318;font-weight:600}
+    .tsort label{display:flex;align-items:center;gap:6px;white-space:nowrap}
+    .tsort .tdupinfo{color:#B42318;font-weight:600;white-space:nowrap}
     .dup-badge{display:inline-block;background:#FDECEC;color:#B42318;border:1px solid #F5C2C0;border-radius:999px;padding:1px 8px;font-size:11.5px;font-weight:700;white-space:nowrap}
-    .tbl-rt .c-_dup{width:60px;min-width:60px;text-align:center;padding-left:6px;padding-right:6px}
     /* SCAR: kolom Harness, P/N, Problem Description, Detail Root Cause, Action Plan dikecilkan */
     .tbl-scar th{white-space:normal;line-height:1.2;vertical-align:bottom;padding-left:8px;padding-right:8px}
     .tbl-scar td{padding-left:8px;padding-right:8px;font-size:13px}
@@ -154,7 +188,7 @@
     .tbl-ftq .c-date{width:84px;max-width:84px}.tbl-ftq .c-model{width:70px;max-width:78px;white-space:normal}.tbl-ftq .c-serial{min-width:92px;max-width:100px;white-space:normal;word-break:break-all}
     .tbl-ftq .c-posisi{min-width:66px}.tbl-ftq .c-subfamily{width:84px;max-width:96px;white-space:normal}.tbl-ftq .c-qty{width:52px;max-width:56px}
     .tbl-ftq .c-area{min-width:84px;max-width:110px;white-space:normal}.tbl-ftq .c-problem{width:80px;max-width:92px;white-space:normal}
-    .tbl-ftq .c-desc{min-width:104px;max-width:150px;white-space:normal}.tbl-ftq .c-root,.tbl-ftq .c-action{min-width:92px;max-width:120px;white-space:normal}.tbl-ftq .c-family{width:64px;max-width:72px;white-space:normal}.tbl-ftq .c-shift{width:60px;max-width:64px}.tbl-ftq .c-pn{min-width:118px;white-space:nowrap}
+    .tbl-ftq .c-desc{min-width:104px;max-width:150px;white-space:normal}.tbl-ftq .c-root,.tbl-ftq .c-action{min-width:92px;max-width:120px;white-space:normal}.tbl-ftq .c-family{width:64px;max-width:72px;white-space:normal}.tbl-ftq .c-shift{width:60px;max-width:64px}.tbl-ftq .c-pn{width:92px;min-width:92px;max-width:108px;white-space:normal;overflow-wrap:break-word;font-size:12.5px}
     /* Rework: Content Rework dibatasi lebarnya (teks turun ke bawah) supaya Project & Family langsung terlihat */
     .tbl-rw th{white-space:normal;line-height:1.2;vertical-align:bottom}
     .tbl-rw .c-no{width:96px;max-width:110px;white-space:normal;word-break:break-all}.tbl-rw .c-date{width:90px;max-width:96px}
@@ -292,13 +326,13 @@
 
   // Mengosongkan tampilan: hanya baris yang tampil sesuai FILTER saat ini yang disembunyikan (data di luar filter tetap tampil).
   // TIDAK ada operasi tulis/hapus ke Supabase. Daftar id disimpan di browser (per menu).
-  function clearView(rowsShown) {
+  async function clearView(rowsShown) {
     const ids = new Set((rowsShown || all).map(r => String(r._id)));
     ids.forEach(i => hidden.add(i));
     hiddenCount = hidden.size;
     all = all.filter(r => !ids.has(String(r._id)));
     cleared = true;
-    saveHidden();
+    await saveHidden();
     sel.clear();
     sig = '';
     render();
@@ -335,27 +369,28 @@
     try { rk = await readKeysFromFile(file); } catch (e) { toast(e.message || String(e), true); return; }
     if (!rk.keys.length) { toast('Tidak ada data yang bisa dibaca dari file ini.', true); return; }
     onlyKeys = new Set(rk.keys); onlyKeyFn = rk.fn;
-    await reload(true);
+    await reload(true, true);
     const found = fullRows.filter(r => onlyKeys.has(onlyKeyFn(r)));
     const foundKeys = new Set(found.map(onlyKeyFn));
     found.forEach(r => hidden.delete(String(r._id)));     // yang cocok dimunculkan walau tadinya disembunyikan
-    hiddenCount = hidden.size; cleared = hidden.size > 0; saveHidden();
+    hiddenCount = hidden.size; cleared = hidden.size > 0;
     onlyInfo = { name: file.name, shown: found.length, missing: rk.keys.length - foundKeys.size };
     Object.keys(st).forEach(k => delete st[k]);            // kosongkan filter lain agar semua data dari file terlihat
-    await reload(true);
+    await saveHidden();
+    await reload(true, true);
     toast(found.length.toLocaleString('id-ID') + ' data ' + cfg.name + ' dari file ditemukan di database dan ditampilkan.' + (onlyInfo.missing ? ' ' + onlyInfo.missing.toLocaleString('id-ID') + ' data di file tidak ada di database.' : ''));
   }
-  function showAllAgain() { onlyKeys = null; onlyKeyFn = null; onlyInfo = null; render(); }
+  async function showAllAgain() { onlyKeys = null; onlyKeyFn = null; onlyInfo = null; await saveHidden(); render(); }
 
   // Tampilkan kembali data lama yang tersimpan di database SESUAI FILTER yang sedang aktif
   // (tanpa filter = semua data lama). Baris di luar filter tetap tersembunyi.
   async function showOldData() {
-    await reload(true);                                   // ambil data terbaru dari database dulu
+    await reload(true, true);                             // ambil data terbaru dari database dulu
     const back = fullRows.filter(r => hidden.has(String(r._id)) && matchFilter(r));
     if (!back.length) { toast('Tidak ada data lama yang cocok dengan filter saat ini. Ubah / reset filter lalu coba lagi.', true); return; }
     back.forEach(r => hidden.delete(String(r._id)));
-    hiddenCount = hidden.size; cleared = hidden.size > 0; saveHidden();
-    await reload(true);
+    hiddenCount = hidden.size; cleared = hidden.size > 0; await saveHidden();
+    await reload(true, true);
     toast(back.length.toLocaleString('id-ID') + ' data lama ' + cfg.name + ' ditampilkan kembali sesuai filter' + (cleared ? ' (' + hiddenCount.toLocaleString('id-ID') + ' baris lain masih disembunyikan).' : ' ✔'));
   }
 
@@ -378,6 +413,7 @@
   const allCols = xlOrder
     ? xlOrder.map(([k, h]) => { const f = cfg.fields.find(x => x.k === k) || {}; return { k, l: h, t: f.type === 'date' ? 'date' : (f.type === 'number' || numKeys.has(k)) ? 'num' : undefined }; })
     : cfg.fields.map(f => ({ k: f.k, l: f.label, t: f.type === 'date' ? 'date' : f.type === 'number' ? 'num' : undefined }));
+  if (mod === 'rt') { const ix = allCols.findIndex(c => c.k === 'reworkplan'); if (ix >= 0) allCols.splice(ix, 1); }   // kolom Rework Plan tidak ditampilkan di Data Table (tetap ada di Excel)
   const tblCfg = Object.assign({}, cfg, { cols: allCols });
 
   const nav = perm.input ? { label: 'Input Data', href: pageInput(mod) } : null;
@@ -571,7 +607,7 @@
 
   // FTQ — batas defect per hari: total qty defect dalam 1 hari untuk 1 kombinasi Model Harness + Family.
   // Dihitung dari SELURUH data database (bukan hanya yang lolos filter lain), jadi angkanya tetap sama apa pun filter tanggalnya.
-  const gNorm = v => String(v == null ? '' : v).trim().toLowerCase().replace(/\s+/g, ' ');
+  const gNorm = v => String(v == null ? '' : v).replace(/[\s\-_.]+/g, '').toLowerCase();
   const grpKey = r => [String(r.date || '').slice(0, 10), gNorm(r.model), gNorm(r.family)].join('|');
   let grpCache = { src: null, map: null };
   function grpTotal(r) {
@@ -581,6 +617,27 @@
       grpCache = { src, map: m };
     }
     return grpCache.map.get(grpKey(r)) || 0;
+  }
+
+  // Penulisan beda spasi / huruf besar-kecil dianggap SAMA ("VF8 NP" = "VF8NP" = "vf8 np"), supaya terhitung bersama di grafik, filter, dan tabel.
+  // Yang ditampilkan = penulisan yang paling sering dipakai di data. Hanya tampilan; isi database tidak diubah.
+  function canonNames(list) {
+    ['model', 'family', 'project'].forEach(f => {
+      const groups = new Map();
+      list.forEach(r => {
+        const v = String(r[f] == null ? '' : r[f]).trim(); if (!v) return;
+        const k = gNorm(v), m = groups.get(k) || groups.set(k, new Map()).get(k);
+        m.set(v, (m.get(v) || 0) + 1);
+      });
+      const pick = new Map();
+      groups.forEach((m, k) => {
+        let best = null, bc = -1;
+        m.forEach((c, v) => { if (c > bc || (c === bc && v.length > best.length)) { best = v; bc = c; } });   // seri: pilih yang lebih panjang (ber-spasi)
+        pick.set(k, best);
+      });
+      list.forEach(r => { const v = String(r[f] == null ? '' : r[f]).trim(); if (v) r[f] = pick.get(gNorm(v)); });
+    });
+    return list;
   }
 
   // Apakah baris cocok dengan filter yang sedang aktif (dipakai tampilan tabel DAN pemulihan data lama)
@@ -648,13 +705,22 @@
     const sortOpts = mod === 'rt'
       ? [['', 'Terbaru (default)'], ['close', 'Status: Close dulu'], ['rework', 'Status: Rework dulu'], ['open', 'Status: Belum rework dulu'], ['dup', 'Data ganda dulu']]
       : mod === 'ftq' ? [['', 'Default'], ['qty', 'Qty terbanyak dulu']] : null;
-    let maxNote = '';
+    // Semua pemberitahuan (batas defect, hanya dari file, tampilan dikosongkan) disembunyikan di balik SATU tanda panah kecil.
+    // Klik panah untuk membuka keterangan + tombolnya; tanpa klik, tampilan tampak biasa.
+    const noteBanners = [];
     if (mod === 'ftq' && +st.maxDay > 0) {
-      // Keterangan filter batas disembunyikan: hanya tanda panah kecil; klik panah untuk membuka keterangan + tombol Matikan Batas
       const gAll = new Set(all.filter(r => matchFilter(r, true)).map(grpKey)), gShow = new Set(rows.map(grpKey));
-      const info = maxNoteOpen ? `<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Filter batas defect aktif: hanya hari dengan total defect <b>≤ ${+st.maxDay}</b> per Model Harness + Family. Tampil <b>${gShow.size.toLocaleString('id-ID')}</b> kelompok (hari × model × family)${gAll.size > gShow.size ? `, <b>${(gAll.size - gShow.size).toLocaleString('id-ID')}</b> kelompok disembunyikan karena melebihi batas` : ''}. <button type="button" class="btn" id="f-maxoff" style="margin-left:8px;padding:4px 12px">Matikan Batas</button></div>` : '';
-      maxNote = `<div class="mx-wrap"><button type="button" class="mx-arrow" id="f-maxtoggle" aria-label="">${maxNoteOpen ? '‹' : '›'}</button>${info}</div>`;
+      noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Filter batas defect aktif: hanya hari dengan total defect <b>≤ ${+st.maxDay}</b> per Model Harness + Family. Tampil <b>${gShow.size.toLocaleString('id-ID')}</b> kelompok (hari × model × family)${gAll.size > gShow.size ? `, <b>${(gAll.size - gShow.size).toLocaleString('id-ID')}</b> kelompok disembunyikan karena melebihi batas` : ''}.${isEng() ? ' <button type="button" class="btn" id="f-maxoff" style="margin-left:8px;padding:4px 12px">Matikan Batas</button>' : ''}</div>`);
     }
+    if (onlyKeys && onlyInfo) {
+      noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Hanya menampilkan <b>${onlyInfo.shown.toLocaleString('id-ID')}</b> data dari file <b>${esc(onlyInfo.name)}</b>${onlyInfo.missing ? ` (${onlyInfo.missing.toLocaleString('id-ID')} data di file tidak ditemukan di database)` : ''}.${isEng() ? ' <button type="button" class="btn" id="f-onlyoff" style="margin-left:8px;padding:4px 12px">Tampilkan Semua Data</button>' : ''}</div>`);
+    }
+    if (cleared) {
+      noteBanners.push(`<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis.${isEng() ? ' <button type="button" class="btn" id="f-showold" style="margin-left:8px;padding:4px 12px">👁 Tampilkan Data Lama (sesuai filter)</button>' : ''}</div>`);
+    }
+    const noteBlock = !noteBanners.length ? ''
+      : user.role === 'admin' ? noteBanners.join('')          // Admin: pemberitahuan tampil biasa; Engineering, Supervisor, Other: disembunyikan di balik panah
+      : `<div class="mx-wrap"><button type="button" class="mx-arrow" id="f-maxtoggle" aria-label="">${maxNoteOpen ? '‹' : '›'}</button>${maxNoteOpen ? `<div class="mx-list">${noteBanners.join('')}</div>` : ''}</div>`;
     const sortCtl = sortOpts ? `<span class="tsort"><label>Urutkan <select id="t-sort">${sortOpts.map(([v, t]) => `<option value="${v}" ${v === tblSort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${mod === 'rt' ? `<label><input type="checkbox" id="t-dup" ${dupOnly ? 'checked' : ''}> Hanya data ganda</label><span class="tdupinfo">${dupRows ? dupGroups.toLocaleString('id-ID') + ' kelompok ganda · ' + dupRows.toLocaleString('id-ID') + ' baris' : 'tidak ada data ganda'}</span>` : ''}</span>` : '';
     // Red Tag: filter tanggal/bulan/tahun berlaku untuk TANGGAL FILE *atau* HARI DATA DIUBAH (mis. data 2 hari lalu yang diedit hari ini tetap
     // muncul saat filter "Hari Ini"). Dipakai untuk Red Tag Terbaru, Status Rework, dan Daftar Close & Rework; kartu total & Data Table tetap menurut tanggal file.
@@ -734,7 +800,7 @@
     const filterCells = `<div><label>YEAR</label><select class="inp" data-f="year">${opt(years, st.year || '')}</select></div>
         <div><label>MONTH</label><select class="inp" data-f="month">${opt(monthOpts, st.month || '')}</select></div>
         ${cfg.filters.map((f, i) => `<div><label>${f.label.toUpperCase()}</label><select class="inp" data-f="${f.k}">${opt(fvals[i], st[f.k] || '')}</select></div>`).join('')}
-        ${mod === 'ftq' ? `<div class="f-max"><label title="Tampilkan hanya hari yang total defect-nya pada 1 Model Harness + Family tidak lebih dari angka ini. Kosongkan = tampilkan semua.">BATAS DEFECT / HARI / MODEL+FAMILY</label><input type="number" min="1" step="1" class="inp" data-b="maxDay" placeholder="mis. 5 (kosong = semua)" value="${esc(st.maxDay || '')}"></div>` : ''}
+        ${mod === 'ftq' && isEng() ? `<div class="f-max"><label title="Tampilkan hanya hari yang total defect-nya pada 1 Model Harness + Family tidak lebih dari angka ini. Kosongkan = tampilkan semua.">BATAS DEFECT / HARI / MODEL+FAMILY</label><input type="number" min="1" step="1" class="inp" data-b="maxDay" placeholder="mis. 5 (kosong = semua)" value="${esc(st.maxDay || '')}"></div>` : ''}
         <div class="f-dates"><div><label>DARI TANGGAL</label><input type="date" class="inp" data-b="dFrom" value="${esc(st.dFrom || '')}"></div>
           <div><label>SAMPAI TANGGAL</label><input type="date" class="inp" data-b="dTo" value="${esc(st.dTo || '')}"></div>
           <div class="f-quick"><button type="button" class="chip" data-dq="today">Hari Ini</button><button type="button" class="chip" data-dq="7">7 Hari</button><button type="button" class="chip" data-dq="30">30 Hari</button><button type="button" class="chip" data-dq="month">Bulan Ini</button><button type="button" class="chip" data-dq="clear">Semua Tanggal</button></div></div>`;
@@ -766,11 +832,9 @@
     app.innerHTML = topbar(cfg.name + ' Dashboard', nav) + `<div class="page">
       <div class="filters"${board ? ' style="grid-template-columns:1fr;padding:12px 20px"' : ''}>
         ${board ? '' : filterCells}
-        <div class="btnrow${user.role === 'input' || board ? ' wide' : ''}"><button class="btn" id="f-reset">Reset Filter</button><button class="btn" id="f-fromfile" title="Tampilkan hanya data yang ada di file Excel (data diambil dari database, tidak upload ulang)">📄 Tampilkan dari File</button><input type="file" id="f-fromfile-in" accept=".xlsx,.xls,.csv" hidden><button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${cleared ? '<button class="btn" id="f-showold2" title="Tampilkan kembali data lama sesuai filter yang aktif">👁 Data Lama</button>' : ''}${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button>' : ''}</div>
+        <div class="btnrow wide"><button class="btn" id="f-reset">Reset Filter</button>${isEng() ? '<button class="btn" id="f-fromfile" title="Tampilkan hanya data yang ada di file Excel (data diambil dari database, tidak upload ulang)">📄 Tampilkan dari File</button><input type="file" id="f-fromfile-in" accept=".xlsx,.xls,.csv" hidden>' : ''}<button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? '<button class="btn green" id="f-export">⬇ Excel</button>' + (mod === 'ftq' ? '<button class="btn green" id="f-xpareto" title="Excel berisi tabel data + grafik Pareto (Model, Problem, Family)">⬇ Excel + Grafik</button>' : '') : ''}</div>
       </div>
-      ${maxNote}
-      ${onlyKeys && onlyInfo ? `<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Hanya menampilkan <b>${onlyInfo.shown.toLocaleString('id-ID')}</b> data dari file <b>${esc(onlyInfo.name)}</b>${onlyInfo.missing ? ` (${onlyInfo.missing.toLocaleString('id-ID')} data di file tidak ditemukan di database)` : ''}. <button type="button" class="btn" id="f-onlyoff" style="margin-left:8px;padding:4px 12px">Tampilkan Semua Data</button></div>` : ''}
-      ${cleared ? `<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis. <button type="button" class="btn" id="f-showold" style="margin-left:8px;padding:4px 12px">👁 Tampilkan Data Lama (sesuai filter)</button></div>` : ''}
+      ${noteBlock}
       ${kpiUpto ? `<div class="new-note" style="margin-right:8px;background:#FFF4E5;border-color:#F3D3A5;color:#8A5A12"><i style="background:#CD7925"></i>Kartu total = kumulatif sampai ${fmtDate(kpiUpto)}, hanya yang BELUM close (${kpiRows.length} red tag) · klik kartu untuk melihat daftarnya</div>` : ''}
       ${updCount ? `<div class="new-note upd-note" style="margin-right:8px"><i></i>Baris biru = diperbarui oleh Engineering, 2 hari terakhir (${updCount} baris)</div>` : ''}
       ${updAdmCount ? `<div class="new-note adm-note" style="margin-right:8px"><i></i>Baris ungu = diperbarui oleh Admin, 2 hari terakhir (${updAdmCount} baris)</div>` : ''}
@@ -806,7 +870,7 @@
       }
       render();
     }));
-    app.querySelectorAll('input[data-b]').forEach(i => i.addEventListener('change', () => { st[i.dataset.b] = i.value; render(); }));
+    app.querySelectorAll('input[data-b]').forEach(i => i.addEventListener('change', async () => { st[i.dataset.b] = i.value; if (i.dataset.b === 'maxDay') { if (!(+i.value > 0)) delete st.maxDay; await saveHidden(); } render(); }));
     app.querySelectorAll('.chip[data-year]').forEach(b => b.addEventListener('click', () => {
       const y = b.dataset.year, cur = new Set(st.years || []);
       cur.has(y) ? cur.delete(y) : cur.add(y);
@@ -824,11 +888,12 @@
     { const fb = $('#f-fromfile'), fi = $('#f-fromfile-in');
       if (fb && fi) { fb.addEventListener('click', () => fi.click()); fi.addEventListener('change', () => { const f = fi.files[0]; fi.value = ''; if (f) showOnlyFromFile(f); }); }
       const off = $('#f-onlyoff'); if (off) off.addEventListener('click', showAllAgain); }
-    { const mo = $('#f-maxoff'); if (mo) mo.addEventListener('click', () => { delete st.maxDay; maxNoteOpen = false; render(); });
+    { const mo = $('#f-maxoff'); if (mo) mo.addEventListener('click', async () => { delete st.maxDay; await saveHidden(); render(); });
       const mt = $('#f-maxtoggle'); if (mt) mt.addEventListener('click', () => { maxNoteOpen = !maxNoteOpen; render(); }); }
-    $('#f-reset').addEventListener('click', () => { Object.keys(st).forEach(k => delete st[k]); render(); });
+    $('#f-reset').addEventListener('click', () => { const keep = st.maxDay; Object.keys(st).forEach(k => delete st[k]); if (keep) st.maxDay = keep; render(); });   // batas defect = pengaturan bersama, tidak ikut direset
     $('#f-refresh').addEventListener('click', onRefreshClick);
-    ['#f-showold', '#f-showold2'].forEach(q => { const b = $(q); if (b) b.addEventListener('click', showOldData); });
+    { const b = $('#f-showold'); if (b) b.addEventListener('click', showOldData); }
+    { const xp = $('#f-xpareto'); if (xp) xp.addEventListener('click', () => exportWithPareto(rows)); }
     const ex = $('#f-export');
     if (ex) ex.addEventListener('click', () => (mod === 'rt' && !board) ? rtExportDialog(rowsExt, rtEvents, () => exportExcel(mod, rows)) : exportExcel(mod, rows));
     const cl = $('#f-clear');
@@ -888,6 +953,103 @@
   window.addEventListener('qc-theme', () => { try { render(); } catch (e) { /* belum siap */ } });   // grafik ikut berganti warna saat tema berubah
   let frzT;
   window.addEventListener('resize', () => { clearTimeout(frzT); frzT = setTimeout(() => freezeCols(document), 150); });
+
+  // ---------- EXCEL + GRAFIK PARETO ----------
+  // File .xlsx berisi sheet data (kolom sama dengan tombol Excel) + sheet "Pareto": gambar grafik Pareto
+  // (batang qty terbesar -> terkecil + garis kumulatif %) beserta tabel angkanya, untuk Model, Problem, dan Family
+  // sesuai filter yang sedang aktif. Gambar digambar sendiri lewat canvas (selalu berlatar putih, tidak terpengaruh tema gelap).
+  function loadScript(src) {
+    return new Promise((res, rej) => {
+      if (document.querySelector('script[src="' + src + '"]')) return res();
+      const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error('gagal memuat ' + src)); document.head.appendChild(sc);
+    });
+  }
+  function paretoPNG(title, sub, entries) {
+    const top = entries.slice(0, 12);
+    if (entries.length > 12) top.push(['Lainnya', entries.slice(12).reduce((a, e) => a + e[1], 0)]);
+    const total = entries.reduce((a, e) => a + e[1], 0) || 1;
+    const W = 960, H = 480, L = 64, R = 60, T = 72, B = 128, S = 2;
+    const cv = document.createElement('canvas'); cv.width = W * S; cv.height = H * S;
+    const g = cv.getContext('2d'); g.scale(S, S);
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H);
+    g.fillStyle = '#1f2937'; g.font = '700 18px Arial'; g.fillText(title, L, 28);
+    g.fillStyle = '#6b7280'; g.font = '12px Arial'; g.fillText(sub, L, 48);
+    const cw = W - L - R, ch = H - T - B, max = Math.max(...top.map(e => e[1]), 1);
+    const pw = Math.pow(10, Math.floor(Math.log10(max))), f = max / pw, mx = (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * pw;
+    g.textBaseline = 'middle'; g.font = '11px Arial';
+    for (let i = 0; i <= 5; i++) {                                    // garis bantu + sumbu kiri (qty) & kanan (%)
+      const y = T + ch - ch * i / 5;
+      g.strokeStyle = '#e5e7eb'; g.lineWidth = 1; g.beginPath(); g.moveTo(L, y); g.lineTo(L + cw, y); g.stroke();
+      g.fillStyle = '#6b7280'; g.textAlign = 'right'; g.fillText(String(Math.round(mx * i / 5 * 100) / 100), L - 8, y);
+      g.textAlign = 'left'; g.fillText((i * 20) + '%', L + cw + 8, y);
+    }
+    const n = top.length, slot = cw / n, bw = Math.min(54, slot * 0.62);
+    let cum = 0; const pts = [];
+    top.forEach(([name, v], i) => {
+      const x = L + slot * i + slot / 2, h = ch * v / mx;
+      g.fillStyle = '#CD7925'; g.fillRect(x - bw / 2, T + ch - h, bw, h);
+      g.fillStyle = '#1f2937'; g.textAlign = 'center'; g.font = '700 11px Arial'; g.fillText(String(v), x, T + ch - h - 9);
+      cum += v; pts.push([x, T + ch - ch * cum / total, Math.round(cum / total * 1000) / 10]);
+      g.save(); g.translate(x + 4, T + ch + 12); g.rotate(-Math.PI / 5); g.textAlign = 'right'; g.textBaseline = 'middle';
+      g.fillStyle = '#374151'; g.font = '11px Arial'; g.fillText(name.length > 22 ? name.slice(0, 21) + '…' : name, 0, 0); g.restore();
+    });
+    g.strokeStyle = '#2563EB'; g.lineWidth = 2; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(x, y) : g.moveTo(x, y)); g.stroke();
+    g.textBaseline = 'middle'; g.textAlign = 'center';
+    pts.forEach(([x, y, pc]) => { g.fillStyle = '#2563EB'; g.beginPath(); g.arc(x, y, 3.5, 0, 7); g.fill(); g.fillStyle = '#1d4ed8'; g.font = '10px Arial'; g.fillText(pc + '%', x, y - 11); });
+    g.fillStyle = '#6b7280'; g.font = '11px Arial'; g.textAlign = 'left'; g.fillText('Qty', 8, T - 12); g.textAlign = 'right'; g.fillText('Kumulatif %', W - 8, T - 12);
+    return cv.toDataURL('image/png');
+  }
+  async function exportWithPareto(list) {
+    if (!list.length) { toast('Tidak ada data untuk diexport.', true); return; }
+    toast('Menyiapkan Excel + grafik Pareto…');
+    try { await loadScript('https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js'); }
+    catch (e) { toast('Library ExcelJS tidak bisa dimuat (offline?). Gunakan tombol Excel biasa.', true); return; }
+    decorate(list);
+    const cols = xlColumns(mod);
+    const val = (c, r) => {
+      let v = r[c.k] ?? '';
+      if (mod === 'ftq' && c.k === 'serial' && String(v).trim() === '') v = 'N/A';
+      if (mod === 'ftq' && c.k === 'shift') { const m = /^Shift\s+(\d+)$/i.exec(String(v)); if (m) v = Number(m[1]); }
+      return v;
+    };
+    const wb = new ExcelJS.Workbook();
+    const ws = wb.addWorksheet(cfg.name);
+    const hr = ws.addRow(cols.map(c => c.h));
+    hr.font = { bold: true }; hr.eachCell(c => { c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE7CF' } }; });
+    list.forEach(r => ws.addRow(cols.map(c => val(c, r))));
+    ws.columns.forEach((c, i) => { c.width = Math.min(42, Math.max(10, String(cols[i].h).length + 2)); });
+    ws.views = [{ state: 'frozen', ySplit: 1 }];
+    const dates = list.map(r => String(r.date || '').slice(0, 10)).filter(Boolean).sort();
+    const period = dates.length ? dates[0] + ' s/d ' + dates[dates.length - 1] : '';
+    const wp = wb.addWorksheet('Pareto');
+    wp.columns = [{ width: 34 }, { width: 12 }, { width: 12 }, { width: 16 }];
+    let r0 = 1;
+    cfg.charts.forEach(c => {
+      const m = new Map();
+      list.forEach(r => { const k = r[c.k]; if (k) m.set(k, (m.get(k) || 0) + (c.sum ? (Number(r[c.sum]) || 0) : 1)); });
+      const entries = [...m].sort((a, b) => b[1] - a[1]);
+      if (!entries.length) return;
+      const tot = entries.reduce((a, e) => a + e[1], 0);
+      const id = wb.addImage({ base64: paretoPNG('Pareto — ' + c.t.replace(/^Defect by /i, 'Defect per '), period + ' · total ' + tot.toLocaleString('id-ID'), entries), extension: 'png' });
+      wp.addImage(id, { tl: { col: 0, row: r0 - 1 }, ext: { width: 960, height: 480 } });
+      const rr = r0 + 25;
+      ['Kategori', 'Qty', '%', 'Kumulatif %'].forEach((h, i) => { const cell = wp.getCell(rr, i + 1); cell.value = h; cell.font = { bold: true }; cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE7CF' } }; });
+      let cum = 0;
+      entries.forEach(([k, v], i) => {
+        cum += v;
+        wp.getCell(rr + 1 + i, 1).value = k; wp.getCell(rr + 1 + i, 2).value = v;
+        const a = wp.getCell(rr + 1 + i, 3); a.value = v / tot; a.numFmt = '0.0%';
+        const b = wp.getCell(rr + 1 + i, 4); b.value = cum / tot; b.numFmt = '0.0%';
+      });
+      r0 = rr + entries.length + 4;
+    });
+    const buf = await wb.xlsx.writeBuffer();
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([buf], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }));
+    a.download = cfg.name.replace(/\s+/g, '_') + '_Pareto_' + today() + '.xlsx';
+    a.click();
+    toast('Excel + grafik Pareto diunduh ✔');
+  }
 
   // Daftar/tabel bisa di-drag (klik tahan lalu tarik) ke segala arah, selain scroll mouse/trackpad/sentuh biasa
   function enableDragScroll(el) {
@@ -1351,17 +1513,19 @@
 
   // Ambil data dari database. Bila tampilan sedang dikosongkan, baris lama tetap disembunyikan (hanya data baru yang tampil).
   // force=false (auto-refresh): menggambar ulang hanya bila datanya berubah.
-  async function reload(force) {
-    const [rows, rw, docs, lg] = await Promise.all([loadData(mod), mod === 'ftq' ? loadRework() : Promise.resolve(null), mod === 'ftq' ? loadRwDocs() : Promise.resolve(null), mod === 'rt' && dbReady() ? loadRtLog() : Promise.resolve(null)]);
+  async function reload(force, skipView) {
+    const [, rows, rw, docs, lg] = await Promise.all([skipView ? null : loadView().catch(() => {}), loadData(mod), mod === 'ftq' ? loadRework() : Promise.resolve(null), mod === 'ftq' ? loadRwDocs() : Promise.resolve(null), mod === 'rt' && dbReady() ? loadRtLog() : Promise.resolve(null)]);
     if (lg) { rtLog = lg.rows; rtLogErr = lg.error; }
     lastLoad = Date.now();
     if (docs) rwDocs = docs;
     if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); attachRwDocs(rows, rwDocs); }
+    canonNames(rows);
     fullRows = rows;
+    if (onlyKeys && onlyInfo && onlyKeyFn) onlyInfo.shown = rows.filter(r => onlyKeys.has(onlyKeyFn(r))).length;
     const shown = cleared ? rows.filter(r => !hidden.has(String(r._id))) : rows;
     // tanda-tangan data: SEMUA isi baris ikut dihitung (bukan hanya jumlah & id), supaya edit Qty Rework / Remarks dari halaman lain langsung terlihat
     const hsh = str => { let h = 5381; for (let i = 0; i < str.length; i++) h = ((h << 5) + h + str.charCodeAt(i)) | 0; return h; };
-    const nsig = shown.length + '|' + hsh(JSON.stringify(shown)) + '|lg' + rtLog.length + ':' + (rtLog[0] ? rtLog[0].id : 0) + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',') + '|rd' + rwDocs.map(x => x.no).join(',');
+    const nsig = 'v' + hidden.size + ':' + (st.maxDay || '') + ':' + (onlyKeys ? onlyKeys.size : 0) + '|' + shown.length + '|' + hsh(JSON.stringify(shown)) + '|lg' + rtLog.length + ':' + (rtLog[0] ? rtLog[0].id : 0) + '|rw' + rwAll.map(x => x.id + ':' + x.qty).join(',') + '|rd' + rwDocs.map(x => x.no).join(',');
     if (!force && nsig === sig) return;
     sig = nsig;
     all = shown;

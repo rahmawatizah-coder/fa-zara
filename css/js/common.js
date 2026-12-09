@@ -864,9 +864,20 @@ function initMenu() {
     return out;
   }
 
+  // Pengaturan tampilan bersama (tabel dashboard_view). Bila tabel belum ada -> kembali ke data lokal browser.
+  async function hiddenShared() {
+    try {
+      if (typeof sb === 'undefined' || !sb) return null;
+      const { data, error } = await sb.from('dashboard_view').select('module,hidden');
+      if (error) return null;
+      return (data || []).filter(d => (d.hidden || []).length).map(d => ({ key: d.module, name: (MODULES[d.module] && MODULES[d.module].name) || d.module, n: d.hidden.length }));
+    } catch (e) { return null; }
+  }
+
   function openSettings() {
     const th = QCTheme.get(), z = QCTheme.getZoom();
-    const hid = hiddenInfo();
+    const eng = (getUser() || {}).role === 'input';
+    const hid = [];
     const ov = document.createElement('div');
     ov.className = 'qs-overlay';
     const seg = (name, opts, cur) => `<div class="qs-seg">${opts.map(([v, t]) => `<button type="button" class="${String(v) === String(cur) ? 'on' : ''}" data-qs-${name}="${v}">${t}</button>`).join('')}</div>`;
@@ -874,11 +885,18 @@ function initMenu() {
       <h3>⚙ Pengaturan</h3>
       <div class="qs-row"><div><b>Tema</b><small>Mode terang atau gelap</small></div>${seg('theme', [['light', '☀ Terang'], ['dark', '🌙 Gelap']], th)}</div>
       <div class="qs-row"><div><b>Ukuran teks</b><small>Memperbesar seluruh tampilan</small></div>${seg('zoom', [[1, 'Normal'], [1.1, 'Besar'], [1.25, 'Lebih besar']], z)}</div>
-      <div class="qs-row col"><div><b>Data yang disembunyikan</b><small>Dari tombol Hapus Data di dashboard (database tidak berubah)</small></div>
-        <div id="qs-hid">${hid.length ? hid.map(h => `<div class="qs-hid"><span>${E(h.name)}</span><b>${h.n.toLocaleString('id-ID')} baris</b></div>`).join('') + '<button type="button" class="btn" data-qs-showall>Tampilkan kembali semua</button>' : '<span class="qs-none">Tidak ada data yang disembunyikan.</span>'}</div></div>
+      ${eng
+        ? `<div class="qs-row col"><div><b>Data yang disembunyikan</b><small>Dari tombol Hapus Data di dashboard. Berlaku untuk semua role; database tidak berubah.</small></div><div id="qs-hid"><span class="qs-none">Memuat…</span></div></div>`
+        : `<div class="qs-row col"><div><b>Tampilan dashboard</b><small>Data yang disembunyikan, batas defect, dan tampilan dari file mengikuti pengaturan Engineering.</small></div></div>`}
       <div class="qs-foot"><button type="button" class="btn accent" data-qs-close>Selesai</button></div>
     </div>`;
     document.body.appendChild(ov);
+    let shared = false;
+    const paint = list => {
+      const box = ov.querySelector('#qs-hid'); if (!box) return;
+      box.innerHTML = list.length ? list.map(h => `<div class="qs-hid"><span>${E(h.name)}</span><b>${h.n.toLocaleString('id-ID')} baris</b></div>`).join('') + '<button type="button" class="btn" data-qs-showall>Tampilkan kembali semua</button>' : '<span class="qs-none">Tidak ada data yang disembunyikan.</span>';
+    };
+    if (eng) hiddenShared().then(l => { shared = l !== null; paint(shared ? l : hiddenInfo()); });
     const close = () => { ov.remove(); document.removeEventListener('keydown', esc, true); };
     const esc = e => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', esc, true);
@@ -888,9 +906,10 @@ function initMenu() {
       if (t) { QCTheme.set(t.dataset.qsTheme); ov.querySelectorAll('[data-qs-theme]').forEach(b => b.classList.toggle('on', b === t)); }
       if (zb) { QCTheme.setZoom(parseFloat(zb.dataset.qsZoom)); ov.querySelectorAll('[data-qs-zoom]').forEach(b => b.classList.toggle('on', b === zb)); }
       if (e.target.closest('[data-qs-showall]')) {
-        hiddenInfo().forEach(h => localStorage.removeItem(h.key));
-        ov.querySelector('#qs-hid').innerHTML = '<span class="qs-none">Semua data akan tampil kembali. Memuat ulang…</span>';
-        setTimeout(() => location.reload(), 600);
+        const done = () => { ov.querySelector('#qs-hid').innerHTML = '<span class="qs-none">Semua data akan tampil kembali. Memuat ulang…</span>'; setTimeout(() => location.reload(), 600); };
+        if (shared) {
+          sb.from('dashboard_view').update({ hidden: [], updated_by: (getUser() || {}).name, updated_at: new Date().toISOString() }).neq('module', '').then(done);
+        } else { hiddenInfo().forEach(h => localStorage.removeItem(h.key)); done(); }
       }
     });
   }

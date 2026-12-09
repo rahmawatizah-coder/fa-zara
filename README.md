@@ -57,3 +57,13 @@ Kolom filter **Batas Defect / Hari / Model+Family** (dashboard FTQ): isi angka, 
 
 ## FTQ: grafik bisa diklik
 Klik batang (Defect by Problem / Family), irisan atau legenda pie (Defect by Model, Position) untuk membuka **daftar kejadian** kategori itu saja (sesuai model / family / problem yang diklik), **urut dari Qty terbanyak**. Kartu Top 3 tetap membuka detail lengkap. Keterangan filter batas defect hanya berupa tanda panah kecil (›) di atas kartu KPI; klik panah untuk membuka keterangan dan tombol Matikan Batas.
+
+## Catatan terbaru
+- **Pemberitahuan tersembunyi**: banner "Tampilan dikosongkan", "Hanya menampilkan data dari file", dan keterangan batas defect semuanya disembunyikan di balik satu tanda panah kecil (›) di atas kartu KPI. Klik panah untuk membuka keterangan beserta tombolnya. Berlaku di semua menu dashboard.
+- **Nama model/family disamakan**: penulisan beda spasi atau huruf besar-kecil dianggap sama ("VF8 NP" = "VF8NP", "Small" = "small"). Dihitung bersama di KPI, grafik, filter, dan tabel; yang tampil adalah penulisan paling sering dipakai. Hanya tampilan, isi database tidak diubah.
+- **⬇ Excel + Grafik (FTQ)**: file .xlsx berisi sheet data dan sheet **Pareto** (gambar grafik Pareto + tabel angka untuk Model, Problem, Family sesuai filter aktif). Butuh internet (memuat ExcelJS dari cdnjs).
+- Kolom **P/N Harness** di tabel FTQ dikecilkan.
+
+## Pengaturan tampilan bersama (ikut Engineering) — jalankan `supabase/23-dashboard-view.sql`
+Tombol **Hapus Data**, **Tampilkan Data Lama**, **Tampilkan dari File**, dan filter **Batas Defect / Hari** hanya bisa dipakai **Engineering**. Hasilnya disimpan di tabel `dashboard_view` dan otomatis dipakai semua role (Admin, Supervisor, Other) saat membuka atau me-refresh dashboard (maks. ±30 detik). Database data (ftq/scar/redtag/rework) tidak berubah. Tanpa menjalankan SQL 23, pengaturan hanya tersimpan di browser Engineering seperti sebelumnya.
+Pemberitahuan (banner) disembunyikan di balik tanda panah untuk Engineering, Supervisor, dan Other; **Admin** melihat pemberitahuan tampil biasa. Reset Filter tidak menghapus pengaturan bersama.
