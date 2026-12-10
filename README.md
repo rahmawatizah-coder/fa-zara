@@ -80,3 +80,6 @@ Kolom filter **PROBLEM** ada di FTQ (Problem), SCAR (Problem Description), Red T
 ## ⬇ Excel per Problem + grafik Problem (semua menu)
 - Tombol **⬇ Excel per Problem** (FTQ, SCAR, Red Tag, Rework; role yang boleh export) membuat satu file .xlsx: sheet data sesuai semua filter aktif (termasuk filter Problem), sheet **Grafik Problem** (gambar Pareto + tabel Problem / Jumlah Baris / Qty / % / Kumulatif %), lalu satu sheet per problem (25 terbesar). Butuh internet (ExcelJS dari cdnjs).
 - Dashboard SCAR mendapat grafik batang **Total Scar by Problem** (mengikuti filter). Menu lain sudah punya grafik Problem / Reason / Jenis Masalah.
+
+## Keterangan warna baris
+Untuk semua role **kecuali Admin** (Engineering, Supervisor, Other), di bawah filter hanya keterangan **hijau** (data baru) yang tampil. Keterangan kartu total (oranye), baris biru (Engineering), dan baris ungu (Admin) disembunyikan di balik tanda panah › yang sama dengan pemberitahuan lain. Berlaku di semua menu dashboard. Admin melihat semua keterangan.

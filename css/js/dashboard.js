@@ -871,24 +871,40 @@
     const sortOpts = mod === 'rt'
       ? [['', 'Terbaru (default)'], ['close', 'Status: Close dulu'], ['rework', 'Status: Rework dulu'], ['open', 'Status: Belum rework dulu'], ['dup', 'Data ganda dulu']]
       : mod === 'ftq' ? [['', 'Default'], ['qty', 'Qty terbanyak dulu']] : null;
-    // Semua pemberitahuan (batas defect, hanya dari file, tampilan dikosongkan) disembunyikan di balik SATU tanda panah kecil.
-    // Klik panah untuk membuka keterangan + tombolnya; tanpa klik, tampilan tampak biasa.
-    const noteBanners = [];
-    if (mod === 'ftq' && +st.maxDay > 0) {
-      const gAll = new Set(all.filter(r => matchFilter(r, true)).map(grpKey)), gShow = new Set(rows.map(grpKey));
-      noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Filter batas defect aktif: hanya hari dengan total defect <b>≤ ${+st.maxDay}</b> per Model Harness + Family. Tampil <b>${gShow.size.toLocaleString('id-ID')}</b> kelompok (hari × model × family)${gAll.size > gShow.size ? `, <b>${(gAll.size - gShow.size).toLocaleString('id-ID')}</b> kelompok disembunyikan karena melebihi batas` : ''}.${isEng() ? ' <button type="button" class="btn" id="f-maxoff" style="margin-left:8px;padding:4px 12px">Matikan Batas</button>' : ''}</div>`);
-    }
-    if (onlyKeys && onlyInfo && isFileOff()) {
-      noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Menampilkan data sesuai <b>filter Anda</b> (bukan tampilan file <b>${esc(onlyInfo.name)}</b> dari Engineering). <button type="button" class="btn" id="f-onlyback" style="margin-left:8px;padding:4px 12px">Kembali ke tampilan file Engineering</button></div>`);
-    } else if (onlyKeys && onlyInfo) {
-      noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Hanya menampilkan <b>${onlyInfo.shown.toLocaleString('id-ID')}</b> data dari file <b>${esc(onlyInfo.name)}</b>${onlyInfo.missing ? ` (${onlyInfo.missing.toLocaleString('id-ID')} data di file tidak ditemukan di database)` : ''}.${!isEng() ? ' Ubah filter mana pun untuk melihat semua data sesuai pilihan Anda.' : ''}${isEng() ? ' <button type="button" class="btn" id="f-onlyoff" style="margin-left:8px;padding:4px 12px" title="Batalkan tampilan file untuk semua role dan tampilkan data lama">👁 Tampilkan Data Lama</button>' : ''}</div>`);
-    }
-    if (cleared) {
-      noteBanners.push(`<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis.${isEng() ? ' <button type="button" class="btn" id="f-showold" style="margin-left:8px;padding:4px 12px">👁 Tampilkan Data Lama (sesuai filter)</button>' : ''}</div>`);
-    }
-    const noteBlock = !noteBanners.length ? ''
-      : user.role === 'admin' ? noteBanners.join('')          // Admin: pemberitahuan tampil biasa; Engineering, Supervisor, Other: disembunyikan di balik panah
-      : `<div class="mx-wrap"><button type="button" class="mx-arrow" id="f-maxtoggle" aria-label="">${maxNoteOpen ? '‹' : '›'}</button>${maxNoteOpen ? `<div class="mx-list">${noteBanners.join('')}</div>` : ''}</div>`;
+    const hidePills = user.role !== 'admin';   // semua role kecuali Admin: hanya keterangan hijau yang tampil, sisanya di balik panah
+    const pillsHTML = () => { const p = getPills(); return p.kpi + p.upd + p.adm; };
+      // Keterangan warna baris: untuk Supervisor & Other hanya pil HIJAU (data baru) yang tampil di luar;
+      // kartu total (oranye), biru (Engineering), dan ungu (Admin) ikut disembunyikan di balik panah yang sama.
+    const getPills = () => ({
+        kpi: kpiUpto ? `<div class="new-note" style="margin-right:8px;background:#FFF4E5;border-color:#F3D3A5;color:#8A5A12"><i style="background:#CD7925"></i>Kartu total = kumulatif sampai ${fmtDate(kpiUpto)}, hanya yang BELUM close (${kpiRows.length} red tag) · klik kartu untuk melihat daftarnya</div>` : '',
+        upd: updCount ? `<div class="new-note upd-note" style="margin-right:8px"><i></i>Baris biru = diperbarui oleh Engineering, 2 hari terakhir (${updCount} baris)</div>` : '',
+        adm: updAdmCount ? `<div class="new-note adm-note" style="margin-right:8px"><i></i>Baris ungu = diperbarui oleh Admin, 2 hari terakhir (${updAdmCount} baris)</div>` : ''
+      });
+
+    // Dibangun saat dipakai di template (setelah kpiUpto / updCount / newCount terhitung)
+    const buildNoteBlock = () => {
+      // Semua pemberitahuan (batas defect, hanya dari file, tampilan dikosongkan) disembunyikan di balik SATU tanda panah kecil.
+      // Klik panah untuk membuka keterangan + tombolnya; tanpa klik, tampilan tampak biasa.
+      const pills = getPills();
+      const noteBanners = [];
+      if (mod === 'ftq' && +st.maxDay > 0) {
+        const gAll = new Set(all.filter(r => matchFilter(r, true)).map(grpKey)), gShow = new Set(rows.map(grpKey));
+        noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Filter batas defect aktif: hanya hari dengan total defect <b>≤ ${+st.maxDay}</b> per Model Harness + Family. Tampil <b>${gShow.size.toLocaleString('id-ID')}</b> kelompok (hari × model × family)${gAll.size > gShow.size ? `, <b>${(gAll.size - gShow.size).toLocaleString('id-ID')}</b> kelompok disembunyikan karena melebihi batas` : ''}.${isEng() ? ' <button type="button" class="btn" id="f-maxoff" style="margin-left:8px;padding:4px 12px">Matikan Batas</button>' : ''}</div>`);
+      }
+      if (onlyKeys && onlyInfo && isFileOff()) {
+        noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Menampilkan data sesuai <b>filter Anda</b> (bukan tampilan file <b>${esc(onlyInfo.name)}</b> dari Engineering). <button type="button" class="btn" id="f-onlyback" style="margin-left:8px;padding:4px 12px">Kembali ke tampilan file Engineering</button></div>`);
+      } else if (onlyKeys && onlyInfo) {
+        noteBanners.push(`<div class="clear-banner" style="background:#E8F2FF;border-color:#A9CBF5;color:#17407A">Hanya menampilkan <b>${onlyInfo.shown.toLocaleString('id-ID')}</b> data dari file <b>${esc(onlyInfo.name)}</b>${onlyInfo.missing ? ` (${onlyInfo.missing.toLocaleString('id-ID')} data di file tidak ditemukan di database)` : ''}.${!isEng() ? ' Ubah filter mana pun untuk melihat semua data sesuai pilihan Anda.' : ''}${isEng() ? ' <button type="button" class="btn" id="f-onlyoff" style="margin-left:8px;padding:4px 12px" title="Batalkan tampilan file untuk semua role dan tampilkan data lama">👁 Tampilkan Data Lama</button>' : ''}</div>`);
+      }
+      if (cleared) {
+        noteBanners.push(`<div class="clear-banner">Tampilan dikosongkan (${hiddenCount.toLocaleString('id-ID')} baris lama disembunyikan). Data di database Supabase <b>tidak</b> dihapus. Data baru akan muncul otomatis.${isEng() ? ' <button type="button" class="btn" id="f-showold" style="margin-left:8px;padding:4px 12px">👁 Tampilkan Data Lama (sesuai filter)</button>' : ''}</div>`);
+      }
+      if (hidePills) [pills.kpi, pills.upd, pills.adm].forEach(h => { if (h) noteBanners.push(h); });
+      const noteBlock = !noteBanners.length ? ''
+        : user.role === 'admin' ? noteBanners.join('')          // Admin: pemberitahuan tampil biasa; Engineering, Supervisor, Other: disembunyikan di balik panah
+        : `<div class="mx-wrap"><button type="button" class="mx-arrow" id="f-maxtoggle" aria-label="">${maxNoteOpen ? '‹' : '›'}</button>${maxNoteOpen ? `<div class="mx-list">${noteBanners.join('')}</div>` : ''}</div>`;
+      return noteBlock;
+    };
     const sortCtl = sortOpts ? `<span class="tsort"><label>Urutkan <select id="t-sort">${sortOpts.map(([v, t]) => `<option value="${v}" ${v === tblSort ? 'selected' : ''}>${t}</option>`).join('')}</select></label>${mod === 'rt' ? `<label><input type="checkbox" id="t-dup" ${dupOnly ? 'checked' : ''}> Hanya data ganda</label><span class="tdupinfo">${dupRows ? dupGroups.toLocaleString('id-ID') + ' kelompok ganda · ' + dupRows.toLocaleString('id-ID') + ' baris' : 'tidak ada data ganda'}</span>` : ''}</span>` : '';
     // Red Tag: filter tanggal/bulan/tahun berlaku untuk TANGGAL FILE *atau* HARI DATA DIUBAH (mis. data 2 hari lalu yang diedit hari ini tetap
     // muncul saat filter "Hari Ini"). Dipakai untuk Red Tag Terbaru, Status Rework, dan Daftar Close & Rework; kartu total & Data Table tetap menurut tanggal file.
@@ -1009,10 +1025,8 @@
         ${board ? `<div style="max-width:380px">${probCell}</div>` : filterCells}
         <div class="btnrow wide"><button class="btn" id="f-reset">Reset Filter</button>${isEng() ? '<button class="btn" id="f-fromfile" title="Tampilkan hanya data yang ada di file Excel (data diambil dari database, tidak upload ulang)">📄 Tampilkan dari File</button><input type="file" id="f-fromfile-in" accept=".xlsx,.xls,.csv" hidden>' : ''}<button class="btn" id="f-refresh" title="Refresh data / kembalikan data">⟳ Refresh</button>${user.role === 'input' ? '<button class="btn" id="f-import" title="Impor data dari file Excel">⬆ Import</button>' : ''}${user.role === 'input' ? '<button class="btn danger" id="f-clear" title="Kosongkan tampilan dashboard saja (database Supabase tidak diubah)">🗑 Hapus Data</button>' : ''}${perm.export ? (mod === 'ftq' ? '<label class="export-choice" style="display:inline-flex;align-items:center;gap:6px"><select id="f-export-mode" class="inp" style="width:auto;min-width:210px"><option value="all-weekly">Excel keseluruhan + grafik mingguan</option><option value="by-problem">Excel per Problem (sesuai filter)</option></select><button class="btn green" id="f-export">⬇ Export</button></label>' : '<button class="btn green" id="f-export">⬇ Excel</button>') : ''}</div>
       </div>
-      ${noteBlock}
-      ${kpiUpto ? `<div class="new-note" style="margin-right:8px;background:#FFF4E5;border-color:#F3D3A5;color:#8A5A12"><i style="background:#CD7925"></i>Kartu total = kumulatif sampai ${fmtDate(kpiUpto)}, hanya yang BELUM close (${kpiRows.length} red tag) · klik kartu untuk melihat daftarnya</div>` : ''}
-      ${updCount ? `<div class="new-note upd-note" style="margin-right:8px"><i></i>Baris biru = diperbarui oleh Engineering, 2 hari terakhir (${updCount} baris)</div>` : ''}
-      ${updAdmCount ? `<div class="new-note adm-note" style="margin-right:8px"><i></i>Baris ungu = diperbarui oleh Admin, 2 hari terakhir (${updAdmCount} baris)</div>` : ''}
+      ${buildNoteBlock()}
+      ${hidePills ? '' : pillsHTML()}
       ${newCount ? `<div class="new-note"><i></i>Baris hijau = data baru (${mod === 'rt' ? 'Remarks &quot;new&quot; dari file terakhir diupload' : 'upload/input terbaru'}) · ${newCount} baris</div>` : ''}
       ${board ? boardHTML : `<div class="kpis">${kpis.map(k => `<div class="kpi${kpiOpen ? ' click' : ''}"${kpiOpen ? ' data-kpi="open" title="Klik untuk melihat red tag yang belum close"' : ''}><div class="v">${k.v}</div><div class="l">${k.l}</div></div>`).join('')}</div>
       ${mod === 'rt' ? rtHTML(rowsExt, rtEvents) : ''}

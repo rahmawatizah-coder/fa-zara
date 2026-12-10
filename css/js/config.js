@@ -51,10 +51,10 @@ const MODULES = {
     fields: [
       { k: 'date',    label: 'Date Occurred',       type: 'date',   req: 1, def: 'today' },
       { k: 'model',   label: 'Model Harness',       type: 'select', req: 1, opts: ['VF5','VF6','VF7','VF8','VF9','Minivan','VF5 NP','VF6 RHD','VF7 RHD','VF8 NP','VF9 NP','VF WILD','BRP'] },
-      { k: 'family',  label: 'Family',              type: 'select', req: 1, other: 'Other', opts: ['Engine','Body','Small','IP','Other'] },
+      { k: 'family',  label: 'Family',              type: 'select', req: 1, other: 'Other', opts: ['Engine','Body','Small','IP','Other','Front'] },
       { k: 'pn',      label: 'P/N Harness',         type: 'text',   req: 1 },
       { k: 'shift',   label: 'Shift',               type: 'select', req: 1, opts: ['Shift 1','Shift 2'] },
-      { k: 'problem', label: 'Problem',             type: 'select', req: 1, opts: ['Cross Wire','Damage','Orientation','Unseated','Missing','Others','Dimension'] },
+      { k: 'problem', label: 'Problem',             type: 'select', req: 1, opts: ['Cross Wire','Damage','Orientation','Unseated','Missing','Others','Dimension','Bent Terminal','Wrong Cavity'] },
       { k: 'desc',    label: 'Problem Description', type: 'text',   req: 1 },
       { k: 'area',    label: 'Area',                type: 'text',   req: 1 },
       { k: 'qty',     label: 'Qty Defect',          type: 'number', req: 1, def: 1 },
@@ -62,7 +62,7 @@ const MODULES = {
       { k: 'action',  label: 'Corrective Action',   type: 'text' },
       { k: 'serial',  label: 'No.Serial',           type: 'text',   def: 'N/A' },
       { k: 'posisi',  label: 'Position',            type: 'select', req: 1, opts: ['IB','ROB'] },
-      { k: 'subfamily', label: 'Sub Family',        type: 'select', other: 'Others', opts: ['FR Door','FL Door','RR Door','RL Door','BK Door','Drive Door','Pass Door','Tailgate RH','Tailgate LH','Cabin','Front','Floor','Underbody','Front Bumper','Rear Bumper','Roof','Ceiling','Console','Seat','Others'] }
+      { k: 'subfamily', label: 'Sub Family',        type: 'select', other: 'Others', opts: ['FR Door','FL Door','RR Door','RL Door','BK Door','Drive Door','Pass Door','Tailgate RH','Tailgate LH','Cabin','Front','Floor','Underbody','Front Bumper','Rear Bumper','Roof','Ceiling','Console','Seat','Others','Chasis','Cargo'] }
     ],
     cols: [
       { k: 'date', l: 'Date Occurred', t: 'date' }, { k: 'model', l: 'Model Harness' }, { k: 'family', l: 'Family' },
@@ -109,7 +109,7 @@ const MODULES = {
       { k: 'plant',    label: 'Plant',               type: 'text' },
       { k: 'level',    label: 'SCAR Level',          type: 'select', req: 1, opts: ['A','B','C','I'] },
       { k: 'model',    label: 'Model',               type: 'select', req: 1, opts: ['VF5','VF6','VF7','VF8','VF9','Minivan','VF5 NP','VF6 RHD','VF7 RHD','VF8 NP','VF9 NP','VF WILD','BRP'] },
-      { k: 'family',   label: 'Family',              type: 'select', req: 1, other: 'Other', opts: ['Engine','Body','Small','IP','Other'] },
+      { k: 'family',   label: 'Family',              type: 'select', req: 1, other: 'Other', opts: ['Engine','Body','Small','IP','Other','Front'] },
       { k: 'proddate', label: 'Production Date',     type: 'date' },
       { k: 'harness',  label: 'Harness',             type: 'text' },
       { k: 'pn',       label: 'P/N',                 type: 'text',   req: 1 },
