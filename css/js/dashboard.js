@@ -1650,7 +1650,7 @@
       { scales: { x: { grid: { display: false }, ticks: { autoSkip: false, maxRotation: 55, minRotation: 55, callback(v) { return short(this.getLabelForValue(v), 16); } } }, y: { beginAtZero: true, grace: '12%', ticks: { precision: 0 } } } });
     // 6) 4M Analysis (pie)
     const m4 = byCount(count(r => r.analysis));
-    mk('b-4m', 'pie', m4, { backgroundColor: m4.map((e, i) => pieColor(i + 3)), borderColor: '#ffffff', borderWidth: 1 });
+    mk('b-4m', 'pie', m4, { backgroundColor: m4.map((e, i) => pieColor(i)), borderColor: '#ffffff', borderWidth: 1 });
     $('#b-4m-lg').innerHTML = legendHTML(m4.map(e => e[0]), m4.map(e => e[1]));
     // 7) Years (kolom merah)
     mk('b-years', 'bar', count(r => r.date.slice(0, 4)).sort((a, b) => a[0].localeCompare(b[0])), { backgroundColor: '#FF8A80', maxBarThickness: 44 }, { scales: barScales });

@@ -54,7 +54,7 @@ const MODULES = {
       { k: 'family',  label: 'Family',              type: 'select', req: 1, other: 'Other', opts: ['Engine','Body','Small','IP','Other','Front'] },
       { k: 'pn',      label: 'P/N Harness',         type: 'text',   req: 1 },
       { k: 'shift',   label: 'Shift',               type: 'select', req: 1, opts: ['Shift 1','Shift 2'] },
-      { k: 'problem', label: 'Problem',             type: 'select', req: 1, opts: ['Cross Wire','Damage','Orientation','Unseated','Missing','Others','Dimension','Bent Terminal','Wrong Cavity'] },
+      { k: 'problem', label: 'Problem',             type: 'select', req: 1, opts: ['Cross Wire','Damage','Orientation','Unseated','Missing','Others','Dimension','Bent Terminal','Wrong Cavity','Reverse Fuse'] },
       { k: 'desc',    label: 'Problem Description', type: 'text',   req: 1 },
       { k: 'area',    label: 'Area',                type: 'text',   req: 1 },
       { k: 'qty',     label: 'Qty Defect',          type: 'number', req: 1, def: 1 },

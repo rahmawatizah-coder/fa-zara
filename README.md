@@ -83,3 +83,9 @@ Kolom filter **PROBLEM** ada di FTQ (Problem), SCAR (Problem Description), Red T
 
 ## Keterangan warna baris
 Untuk semua role **kecuali Admin** (Engineering, Supervisor, Other), di bawah filter hanya keterangan **hijau** (data baru) yang tampil. Keterangan kartu total (oranye), baris biru (Engineering), dan baris ungu (Admin) disembunyikan di balik tanda panah › yang sama dengan pemberitahuan lain. Berlaku di semua menu dashboard. Admin melihat semua keterangan.
+
+## Pindah data lama Others -> Wrong Cavity / Bent Terminal (FTQ)
+Jalankan `supabase/25a-ftq-reklasifikasi-cek.sql` (hanya membaca) untuk melihat baris yang akan pindah, lalu `supabase/25b-ftq-reklasifikasi-jalankan.sql` untuk memindahkannya. Id dan kategori lama disimpan di tabel `ftq_problem_backup` sehingga bisa dikembalikan.
+
+## Kategori baru FTQ: Reverse Fuse
+Opsi **Reverse Fuse** ditambahkan ke dropdown Problem. Untuk memindahkan data lama dari Others: jalankan `supabase/26a-ftq-reverse-fuse-cek.sql` (pratinjau + Top problem 7 hari sebelum/sesudah), lalu `supabase/26b-ftq-reverse-fuse-jalankan.sql`.
