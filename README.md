@@ -87,5 +87,8 @@ Untuk semua role **kecuali Admin** (Engineering, Supervisor, Other), di bawah fi
 ## Pindah data lama Others -> Wrong Cavity / Bent Terminal (FTQ)
 Jalankan `supabase/25a-ftq-reklasifikasi-cek.sql` (hanya membaca) untuk melihat baris yang akan pindah, lalu `supabase/25b-ftq-reklasifikasi-jalankan.sql` untuk memindahkannya. Id dan kategori lama disimpan di tabel `ftq_problem_backup` sehingga bisa dikembalikan.
 
-## Kategori baru FTQ: Reverse Fuse
-Opsi **Reverse Fuse** ditambahkan ke dropdown Problem. Untuk memindahkan data lama dari Others: jalankan `supabase/26a-ftq-reverse-fuse-cek.sql` (pratinjau + Top problem 7 hari sebelum/sesudah), lalu `supabase/26b-ftq-reverse-fuse-jalankan.sql`.
+## Kategori baru FTQ: Reverse
+Opsi **Reverse** (menampung reverse terminal, reverse fuse, dst.) ada di dropdown Problem. Untuk memindahkan data lama dari Others (dan menyeragamkan "Reverse Fuse" bila pernah dibuat): jalankan `supabase/26a-ftq-reverse-cek.sql` (pratinjau + Top problem 7 hari sebelum/sesudah), lalu `supabase/26b-ftq-reverse-jalankan.sql`.
+
+## Top 3 FTQ & Others
+"Others" (kategori penampung) tidak ikut peringkat Top 3; angkanya tetap tampil apa adanya di baris di bawah kartu Top 3 (bisa diklik untuk detail), dan persentase tetap dihitung dari total defect. `supabase/27-ftq-others-7hari-cek.sql` menampilkan isi Others 7 hari terakhir untuk mencari kategori baru.

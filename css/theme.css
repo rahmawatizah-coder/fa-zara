@@ -350,3 +350,8 @@ tr:hover td{background:#fffaf3}
 .toast.bad{background:#fef2f2;border-color:#fca5a5;color:#b91c1c}
 .filters,.kpi,.chart,.tbl-card,.form-card,.mod,.login-card{box-shadow:0 1px 3px rgba(17,24,39,.07)}
 .kpi{border-top:3px solid var(--accent)}
+
+/* Jendela detail FTQ: batang grafik bisa diklik */
+.dt-box .bar-row.click{cursor:pointer;border-radius:6px;padding-left:6px;padding-right:6px}
+.dt-box .bar-row.sel{background:var(--soft);box-shadow:inset 0 0 0 1px var(--accent)}
+.dt-hint{color:var(--muted);font-size:13px;margin:12px 0}
