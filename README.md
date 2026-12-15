@@ -90,5 +90,7 @@ Jalankan `supabase/25a-ftq-reklasifikasi-cek.sql` (hanya membaca) untuk melihat 
 ## Kategori baru FTQ: Reverse
 Opsi **Reverse** (menampung reverse terminal, reverse fuse, dst.) ada di dropdown Problem. Untuk memindahkan data lama dari Others (dan menyeragamkan "Reverse Fuse" bila pernah dibuat): jalankan `supabase/26a-ftq-reverse-cek.sql` (pratinjau + Top problem 7 hari sebelum/sesudah), lalu `supabase/26b-ftq-reverse-jalankan.sql`.
 
-## Top 3 FTQ & Others
-"Others" (kategori penampung) tidak ikut peringkat Top 3; angkanya tetap tampil apa adanya di baris di bawah kartu Top 3 (bisa diklik untuk detail), dan persentase tetap dihitung dari total defect. `supabase/27-ftq-others-7hari-cek.sql` menampilkan isi Others 7 hari terakhir untuk mencari kategori baru.
+`supabase/27-ftq-others-7hari-cek.sql` (opsional, hanya membaca) menampilkan isi kategori Others 7 hari terakhir untuk mencari kategori baru.
+
+## FTQ: kategori Problem = pilihan dropdown
+Di dashboard FTQ, kategori Problem hanya yang ada di dropdown input (Cross Wire, Damage, Orientation, Unseated, Missing, Others, Dimension, Bent Terminal, Wrong Cavity, Reverse, **Wrong**, **Broken**). Nilai lain (hasil impor / data lama) ditampilkan sebagai **Others**. Penyamaan nama: beda huruf/spasi ("cross wire" = "Cross Wire"), "Other" = "Others", semua "revers..." = "Reverse", dan nama panjang yang diawali kategori satu kata ("Missing Component" -> Missing, "Damage Connector" -> Damage, "Wrong Component" -> Wrong, "Broken Clip" -> Broken). Hanya tampilan; isi database tidak diubah. Fungsi: `canonProblem` di `css/js/dashboard.js`.

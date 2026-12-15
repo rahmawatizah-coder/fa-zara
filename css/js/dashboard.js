@@ -201,7 +201,6 @@
     .t3-card .q{font-size:30px;font-weight:800;line-height:1.1}.t3-card .q small{font-size:12px;color:var(--muted);font-weight:500;margin-left:6px}
     .t3-card .tr{height:7px;background:#eceff3;border-radius:4px;overflow:hidden;margin:12px 0 6px}.t3-card .tr div{height:100%;border-radius:4px}
     .t3-card .go{font-size:12px;color:var(--accent)}
-    .t3-oth{margin-top:14px;font-size:12.5px;color:var(--muted);cursor:pointer;padding:8px 12px;border:1px dashed var(--line);border-radius:8px}.t3-oth:hover{border-color:var(--accent);color:var(--text)}.t3-oth b{color:var(--text)}
     .dt-box{width:min(980px,100%);max-height:92vh;overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:24px 28px}
     .rw-btn{border:1px solid var(--line);border-radius:20px;padding:3px 11px;font-size:12px;font-weight:700;white-space:nowrap;background:#fff}
     .rw-btn.rw-none{background:#FEE2E2;color:#991B1B;border-color:#FCA5A5}
@@ -429,7 +428,8 @@
       const sheets = await api.readWorkbook(file, () => {});
       const p = api.parseModule(mod, cfg.fields, sheets, cfg.xl);
       const fn = mod === 'ftq' ? api.keyOf : api.rtKey;
-      return { fn, keys: [...new Set(p.rows.map(fn))] };
+      const pr = mod === 'ftq' ? (r => Object.assign({}, r, { problem: canonProblem(r.problem) })) : (r => r);   // problem file disamakan dengan tampilan
+      return { fn, keys: [...new Set(p.rows.map(r => fn(pr(r))))] };
     }
     const hd = (cfg.xl.find(e => e[0] === 'no') || [])[1];   // 'SCAR No.' / 'No. Doc'
     if (!hd) throw new Error('Menu ini belum mendukung pencocokan dari file.');
@@ -782,6 +782,23 @@
     if (!q) return true;
     const vs = probVals(r).map(v => v.toLowerCase());
     return st.problemX ? vs.includes(q) : vs.some(v => v.includes(q));     // dipilih dari daftar = persis sama; diketik = mengandung teks
+  }
+
+  // FTQ: kategori Problem HANYA yang ada di dropdown input. Nilai lain (hasil impor / data lama) ditampilkan sebagai "Others".
+  // Penyamaan nama: beda huruf/spasi/tanda ("Cross wire" = "Cross Wire"), "Other" = "Others", semua jenis "revers..." = "Reverse",
+  // dan nama panjang yang diawali kategori satu kata ("Missing Component" -> Missing, "Damage Connector" -> Damage, "Wrong Component" -> Wrong).
+  // Hanya tampilan; isi database tidak diubah.
+  function canonProblem(v) {
+    const raw = String(v == null ? '' : v).trim();
+    if (!raw) return raw;
+    const opts = ((cfg.fields.find(f => f.k === 'problem') || {}).opts) || [];
+    const key = x => String(x).toLowerCase().replace(/[^a-z0-9]+/g, '');
+    const ex = opts.find(o => key(o) === key(raw)); if (ex) return ex;
+    if (/^others?$/i.test(raw)) return 'Others';
+    if (/revers/i.test(raw) && opts.indexOf('Reverse') >= 0) return 'Reverse';
+    const low = raw.toLowerCase();
+    const one = opts.find(o => o !== 'Others' && !/\s/.test(o) && new RegExp('^' + o.toLowerCase() + '([^a-z]|$)').test(low));
+    return one || 'Others';
   }
 
   // Apakah baris cocok dengan filter yang sedang aktif (dipakai tampilan tabel DAN pemulihan data lama)
@@ -1445,89 +1462,53 @@
     return Object.entries(m).sort((a, b) => b[1] - a[1]);
   }
   function top3Cards(rows) {
-    // Batas Defect / Hari MATI: "Others" ikut peringkat Top 3 seperti problem lain.
-    // Batas Defect / Hari AKTIF: "Others" (kategori penampung) tidak ikut peringkat.
-    // Angka Others tetap ditampilkan apa adanya di baris bawah kartu (bisa diklik untuk detail) dan persentase tetap dihitung dari TOTAL defect.
-    const isOth = k => /^others?$/i.test(String(k).trim());
-    const all3 = topList(rows), total = all3.reduce((a, e) => a + e[1], 0) || 1;
-    const skipOth = +st.maxDay > 0;
-    const list = skipOth ? all3.filter(e => !isOth(e[0])) : all3, top = list.slice(0, 3);
-    const othQty = all3.filter(e => isOth(e[0])).reduce((a, e) => a + e[1], 0);
-    const othName = (all3.find(e => isOth(e[0])) || ['Others'])[0];
+    const list = topList(rows), total = list.reduce((a, e) => a + e[1], 0) || 1, top = list.slice(0, 3);
     const colors = ['#FF8A80', '#FFC15E', '#F7D154'];
     const body = top.length ? top.map(([k, v], i) => `<button type="button" class="t3-card" data-name="${esc(k)}" data-rank="${i + 1}" title="Klik untuk melihat detail">
         <span class="rk">TOP ${i + 1}</span><div class="nm">${esc(k)}</div>
         <div class="q">${v}<small>pcs · ${(v / total * 100).toFixed(1)}% dari total defect</small></div>
         <div class="tr"><div style="width:${(v / top[0][1] * 100).toFixed(1)}%;background:${colors[i]}"></div></div>
         <div class="go">Klik untuk detail ›</div></button>`).join('') : '<div class="empty">Tidak ada data</div>';
-    const oth = skipOth && othQty ? `<div class="t3-oth" data-ck="${esc(cfg.top3.k)}" data-cv="${esc(othName)}" title="Klik untuk melihat detail Others">Others (kategori penampung, tidak ikut peringkat): <b>${othQty}</b> pcs · ${(othQty / total * 100).toFixed(1)}% dari total defect · klik untuk detail ›</div>` : '';
-    return `<div class="chart" style="margin-bottom:24px;min-height:0"><h4>${esc(cfg.top3.t)} <span class="hint">· klik salah satu untuk melihat detailnya</span></h4><div class="t3-grid">${body}</div>${oth}</div>`;
+    return `<div class="chart" style="margin-bottom:24px;min-height:0"><h4>${esc(cfg.top3.t)} <span class="hint">· klik salah satu untuk melihat detailnya</span></h4><div class="t3-grid">${body}</div></div>`;
   }
   function showTopDetail(name, rank, rows, field, tag) {
     const t = field ? Object.assign({}, cfg.top3, { k: field }) : cfg.top3;   // field = kolom yang diklik (Model / Problem / Family / Position)
-    const oth = t.k === cfg.top3.k && /^others?$/i.test(String(name).trim());   // 'Other' & 'Others' dianggap satu kategori
-    const mine = rows.filter(r => [].concat(r[t.k] ?? []).some(v => oth ? /^others?$/i.test(String(v).trim()) : v === name))
+    const mine = rows.filter(r => [].concat(r[t.k] ?? []).indexOf(name) >= 0)
       .sort((a, b) => t.sum ? (Number(b[t.sum]) || 0) - (Number(a[t.sum]) || 0) : 0);   // daftar kejadian urut dari qty terbanyak
     const tagText = tag || (field ? String(((cfg.fields.find(f => f.k === field) || {}).label || field)).toUpperCase() : 'TOP ' + rank);
     const totalAll = rows.reduce((a, r) => a + (t.sum ? (Number(r[t.sum]) || 0) : 1), 0) || 1;
     const qty = mine.reduce((a, r) => a + (t.sum ? (Number(r[t.sum]) || 0) : 1), 0);
     const dates = mine.map(r => r.date).sort();
-    // Grafik rincian di jendela detail: Problem / Model / Family (selain yang diklik). Batangnya bisa diklik untuk menyaring daftar.
-    const qtyOf = r => t.sum ? (Number(r[t.sum]) || 0) : 1;
-    const DIMS = [
-      { id: 'problem', t: 'Problem', f: r => r.problem },
-      { id: 'model',   t: 'Model',   f: r => r.model },
-      { id: 'family',  t: 'Family',  f: r => r.family },
-      { id: 'combo',   t: 'Model + Family', f: r => r.model && r.family ? r.model + ' · ' + r.family : '' }
-    ].filter(d => d.id !== t.k && !(d.id === 'combo' && (t.k === 'model' || t.k === 'family')));
-    const picked = {};   // id grafik -> nilai yang dipilih
-    const match = (r, skip) => DIMS.every(d => d.id === skip || !(d.id in picked) || String(d.f(r)) === picked[d.id]);
-    const cols = [{ k: 'date', l: 'Date', t: 'date' }, { k: 'problem', l: 'Problem' }, { k: 'model', l: 'Model' }, { k: 'family', l: 'Family' }, { k: 'subfamily', l: 'Sub Family' }, { k: 'qty', l: 'Qty', t: 'num' }, { k: 'serial', l: 'No. Serial' }, { k: 'pn', l: 'P/N' }, { k: 'shift', l: 'Shift' }, { k: 'desc', l: 'Problem Description' }, { k: 'area', l: 'Area' }, { k: 'posisi', l: 'Position' }, { k: '_rw', l: 'Rework', t: 'rw' }]
-      .filter(c => c.t === 'rw' || mine.some(r => r[c.k] !== undefined && r[c.k] !== ''));
-    const graphsHTML = () => DIMS.map(d => {
-      const m = new Map(); mine.filter(r => match(r, d.id)).forEach(r => { const v = d.f(r); if (v) m.set(String(v), (m.get(String(v)) || 0) + qtyOf(r)); });
-      const arr = [...m.entries()].sort((a, b) => b[1] - a[1]), max = arr.length ? arr[0][1] || 1 : 1;
-      return `<div class="chart"><h4>Per ${d.t} <span class="hint">· ${arr.length} item</span></h4><div class="bars-scroll dscroll">${arr.map(([x, v], i) =>
-        `<div class="bar-row click${picked[d.id] === x ? ' sel' : ''}" data-dim="${d.id}" data-val="${esc(x)}" role="button" tabindex="0"><div class="lab" title="${esc(x)}">${esc(x)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%;background:${COLORS[i % COLORS.length]}"></div></div><div class="num">${v}</div></div>`).join('') || '<div class="empty">Tidak ada data</div>'}</div></div>`;
+    const dims = ['model', 'family', 'problem', 'shift', 'area', 'pn', 'posisi', 'desc']
+      .filter(k => k !== t.k && cfg.fields.some(f => f.k === k) && mine.some(r => r[k]));
+    const lab = k => (cfg.fields.find(f => f.k === k) || {}).label || k;
+    const lists = dims.map(k => {
+      const m = {};
+      mine.forEach(r => { const v = r[k]; if (v) m[v] = (m[v] || 0) + (t.sum ? (Number(r[t.sum]) || 0) : 1); });
+      const arr = Object.entries(m).sort((a, b) => b[1] - a[1]), max = arr[0][1];
+      return `<div class="chart"><h4>Per ${esc(lab(k))} <span class="hint">· ${arr.length} item</span></h4><div class="bars-scroll dscroll">${arr.map(([x, v], i) =>
+        `<div class="bar-row"><div class="lab" title="${esc(x)}">${esc(x)}</div><div class="track"><div class="fill" style="width:${(v / max * 100).toFixed(1)}%;background:${COLORS[i % COLORS.length]}"></div></div><div class="num">${v}</div></div>`).join('')}</div></div>`;
     }).join('');
-    const listHTML = () => {
-      const list = mine.filter(r => match(r)), q = list.reduce((a, r) => a + qtyOf(r), 0);
-      const sel = DIMS.filter(d => d.id in picked).map(d => `${d.t}: ${picked[d.id]}`).join(' · ');
-      return `<div class="head">Daftar ${esc(sel || name)} — ${q} pcs (${list.length} baris)${sel ? '<button type="button" class="btn" data-dt="all">Tampilkan semua</button>' : ''}<small>geser / drag untuk melihat semua</small></div>${renderTable({ cols }, list)}`;
-    };
+    const cols = [{ k: 'date', l: 'Date', t: 'date' }, { k: 'model', l: 'Model' }, { k: 'family', l: 'Family' }, { k: 'subfamily', l: 'Sub Family' },{ k: 'pn', l: 'P/N' }, { k: 'serial', l: 'No. Serial' }, { k: 'shift', l: 'Shift' }, { k: 'desc', l: 'Problem Description' }, { k: 'area', l: 'Area' }, { k: 'posisi', l: 'Position' }, { k: 'qty', l: 'Qty', t: 'num' }, { k: '_rw', l: 'Rework', t: 'rw' }]
+      .filter(c => c.t === 'rw' || mine.some(r => r[c.k] !== undefined && r[c.k] !== ''));
     const ov = document.createElement('div');
     ov.className = 'cd-overlay';
     ov.innerHTML = `<div class="dt-box" role="dialog" aria-modal="true">
       <div style="display:flex;align-items:center;gap:12px"><span style="font-size:11px;font-weight:700;padding:3px 9px;border-radius:20px;background:var(--soft);color:var(--accent-d)">${esc(tagText)}</span>
         <h3 style="font-size:22px;margin:0">${esc(name)}</h3><button type="button" class="btn" data-dt="x" style="margin-left:auto">Tutup ✕</button></div>
-      <div class="dt-stats"><div><b>${qty}</b><span>Total Qty (pcs)</span></div><div><b>${mine.length}</b><span>Jumlah kejadian</span></div>
+      ${field ? '' : `      <div class="dt-stats"><div><b>${qty}</b><span>Total Qty (pcs)</span></div><div><b>${mine.length}</b><span>Jumlah kejadian</span></div>
         <div><b>${(qty / totalAll * 100).toFixed(1)}%</b><span>Dari total defect</span></div><div><b style="font-size:15px;padding-top:6px">${dates.length ? esc(dates[0]) + ' → ' + esc(dates[dates.length - 1]) : '-'}</b><span>Periode kejadian</span></div></div>
-      <div class="dt-hint">Klik batang untuk melihat daftar pcs dan serialnya.</div>
-      <div class="dt-grid"></div>
-      <div class="tbl-card"></div></div>`;
+      <div class="dt-grid">${lists || '<div class="empty">Tidak ada rincian</div>'}</div>`}
+      <div class="tbl-card"><div class="head">Daftar kejadian ${esc(name)} (${mine.length} baris)<small>geser / drag untuk melihat semua</small></div>${renderTable({ cols }, mine)}</div></div>`;
     const close = () => { ov.remove(); document.removeEventListener('keydown', onKey); };
     const onKey = e => { if (e.key === 'Escape') close(); };
     document.addEventListener('keydown', onKey);
     ov.addEventListener('mousedown', e => { if (e.target === ov) close(); });
     ov.querySelector('[data-dt="x"]').addEventListener('click', close);
     document.body.appendChild(ov);
-    const grid = ov.querySelector('.dt-grid'), card = ov.querySelector('.tbl-card');
-    const paint = () => {
-      grid.innerHTML = graphsHTML();
-      card.innerHTML = listHTML();
-      card.querySelectorAll('.tbl-scroll').forEach(e => e.classList.add('dscroll', 'dt-tbl'));
-      enableAllDrag(ov);
-      freezeCols(ov);
-    };
-    const pick = el => {
-      const d = el.dataset.dim, v = el.dataset.val;
-      if (picked[d] === v) delete picked[d]; else picked[d] = v;   // klik lagi = batal
-      paint();
-    };
-    grid.addEventListener('click', e => { const el = e.target.closest('[data-dim]'); if (el) pick(el); });
-    grid.addEventListener('keydown', e => { const el = e.target.closest('[data-dim]'); if (el && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(el); } });
-    card.addEventListener('click', e => { if (e.target.closest('[data-dt="all"]')) { Object.keys(picked).forEach(k => delete picked[k]); paint(); } });
-    paint();
+    ov.querySelectorAll('.tbl-scroll').forEach(e => e.classList.add('dscroll', 'dt-tbl'));
+    enableAllDrag(ov);
+    freezeCols(ov);
   }
 
   /* ---------- Rework FTQ: klik kolom Rework pada defect -> tanggal, jumlah, dan siapa yang rework ---------- */
@@ -1848,6 +1829,7 @@
     if (docs) rwDocs = docs;
     if (rw) { rwAll = rw.rows; rwErr = rw.error; attachRework(rows, rwAll); attachRwDocs(rows, rwDocs); }
     canonNames(rows);
+    if (mod === 'ftq') rows.forEach(r => { r.problem = canonProblem(r.problem); });
     fullRows = rows;
     pruneStaleFilters(rows);
     if (onlyKeys && onlyInfo && onlyKeyFn) onlyInfo.shown = rows.filter(r => onlyKeys.has(onlyKeyFn(r))).length;
